@@ -109,6 +109,14 @@ lists recent deployments with their result, commit and duration. The newest 50
 deployments' logs and records are kept per app.
 Health checks for an app's own domains are sent to this server.
 
+`abr errors api` reads `storage/logs` and groups repeated entries into one row
+per distinct error, newest first, with its count, last time and the app code
+it came from; IDs, numbers and query values do not split a group. Errors that
+began after the last successful deployment are marked NEW. `abr errors api ID`
+shows one with its full message, cause and stack trace, with framework frames
+collapsed. In the menu, **Read logs → Laravel errors** lists them to search
+and open. It reads the newest 64 MB of logs per app.
+
 ## Everyday commands
 
 | Task | Command |
@@ -118,6 +126,8 @@ Health checks for an app's own domains are sent to this server.
 | Check services | `sudo abr status api` |
 | Read logs | `sudo abr logs api` |
 | Follow logs | `sudo abr logs api --follow` |
+| See Laravel errors, grouped | `sudo abr errors api` (`--since 24h`, `--since deploy`, `--level warning`, `--grep TEXT`) |
+| Show one error's stack trace | `sudo abr errors api ID` |
 | Check configuration and ports | `sudo abr doctor` |
 | Check disk usage | `sudo abr disk` |
 | See CPU and memory per app | `sudo abr stats` (live in **Resource monitor**) |

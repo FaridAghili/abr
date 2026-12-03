@@ -232,20 +232,32 @@ func (h Host) readFileLogs(app config.App, kind string, lines, byteLimit int) er
 	return nil
 }
 
-func (h Host) readLogTail(file logEntry, lines, byteLimit int) error {
+// openLog opens an app-owned log for reading, refusing links that could
+// expose another file's contents.
+func openLog(file logEntry) (*os.File, os.FileInfo, error) {
 	f, err := file.root.OpenFile(file.name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !info.Mode().IsRegular() || !ok || stat.Nlink != 1 {
+		f.Close()
+		return nil, nil, fmt.Errorf("log must be a regular file without hard links")
+	}
+	return f, info, nil
+}
+
+func (h Host) readLogTail(file logEntry, lines, byteLimit int) error {
+	f, info, err := openLog(file)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || !ok || stat.Nlink != 1 {
-		return fmt.Errorf("log must be a regular file without hard links")
-	}
 	data, truncated, err := logview.Tail(f, info.Size(), lines, byteLimit)
 	if err != nil {
 		return err

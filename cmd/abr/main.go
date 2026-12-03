@@ -21,6 +21,7 @@ import (
 	"abr/internal/backup"
 	"abr/internal/config"
 	"abr/internal/host"
+	"abr/internal/laravellog"
 	"abr/internal/manager"
 	"abr/internal/ports"
 	"abr/internal/resources"
@@ -101,6 +102,10 @@ Commands:
   logs APP [SERVICE]     Show journal (--follow streams it)
   logs --all            Read all apps' journals in one timeline
                    --type journal|application|deployment|history --lines N (default 100)
+  errors APP [ID]  Laravel log entries grouped into distinct errors, newest first;
+                   ID shows one in full with its stack trace
+  errors --all     Every Laravel app's errors in one list
+                   --since 7d|24h|deploy --level error|warning|... --grep TEXT --json
   logs clear APP... | --all --yes
                    Clear file logs (--type all|application|deployment; default all)
   deploy APP...    Pull, install dependencies, build, migrate, enable
@@ -177,7 +182,7 @@ func run(args []string, out, stderr io.Writer) error {
 		command, args = "backup "+args[0], args[1:]
 	}
 	switch command {
-	case "backup", "backup configure", "backup test", "backup host-key", "backup trust", "backup status", "backup schedule", "restore", "tui", "version", "config validate", "config example", "list", "register", "edit", "ports", "doctor", "setup", "update", "git setup", "composer auth", "clone", "env", "database", "database backup", "database import", "enable", "disable", "remove", "status", "disk", "stats", "restart", "logs", "logs clear", "deploy", "artisan", "shell", "group list", "group create", "group apps", "group rename", "group delete", "group assign":
+	case "backup", "backup configure", "backup test", "backup host-key", "backup trust", "backup status", "backup schedule", "restore", "tui", "version", "config validate", "config example", "list", "register", "edit", "ports", "doctor", "setup", "update", "git setup", "composer auth", "clone", "env", "database", "database backup", "database import", "enable", "disable", "remove", "status", "disk", "stats", "restart", "logs", "logs clear", "errors", "deploy", "artisan", "shell", "group list", "group create", "group apps", "group rename", "group delete", "group assign":
 	default:
 		return fmt.Errorf("unknown command %q; use abr help", command)
 	}
@@ -204,6 +209,7 @@ func run(args []string, out, stderr io.Writer) error {
 	var changes config.AppChanges
 	var clearLogs host.ClearLogsOptions
 	var readLogs host.ReadLogsOptions
+	var laravelErrors host.ErrorsOptions
 	var diskUsage host.DiskOptions
 	var resourceUsage host.UsageOptions
 	var group string
@@ -320,6 +326,12 @@ func run(args []string, out, stderr io.Writer) error {
 		fs.BoolVar(&readLogs.All, "all", false, "read all registered apps' logs in one view")
 		fs.StringVar(&readLogs.Type, "type", "journal", "logs to read: journal, application, deployment or history (deployment results)")
 		fs.IntVar(&readLogs.Lines, "lines", 100, "recent lines per file or combined journal (1-1000; byte limits also apply)")
+	case "errors":
+		fs.BoolVar(&laravelErrors.All, "all", false, "list every Laravel app's errors together")
+		fs.StringVar(&laravelErrors.Since, "since", "7d", "time window such as 30m, 24h or 7d, or deploy for since the last successful deployment")
+		fs.StringVar(&laravelErrors.Level, "level", "error", "least severe level shown: debug, info, notice, warning, error, critical, alert or emergency")
+		fs.StringVar(&laravelErrors.Grep, "grep", "", "only entries containing this text, ignoring case")
+		fs.BoolVar(&laravelErrors.JSON, "json", false, "print structured groups")
 	case "logs clear":
 		fs.BoolVar(&clearLogs.All, "all", false, "clear file logs for all registered apps")
 		fs.BoolVar(&clearLogs.Yes, "yes", false, "confirm permanent loss of selected log contents")
@@ -395,6 +407,10 @@ func run(args []string, out, stderr io.Writer) error {
 	case "artisan":
 		if len(positional) < 1 {
 			return fmt.Errorf("use abr artisan APP [COMMAND...] (Abr flags go before APP)")
+		}
+	case "errors":
+		if (laravelErrors.All && len(positional) != 0) || (!laravelErrors.All && (len(positional) < 1 || len(positional) > 2)) {
+			return fmt.Errorf("use abr errors APP [ID], or abr errors --all")
 		}
 	case "logs clear":
 		if clearLogs.All == (len(positional) > 0) {
@@ -604,6 +620,10 @@ func run(args []string, out, stderr io.Writer) error {
 				commandHost.Output = output
 				return commandHost.BackupHostKey()
 			},
+			LaravelErrors: func(name string) ([]laravellog.Group, error) {
+				report, err := editorHost.ErrorReport(name, host.ErrorsOptions{})
+				return report.Groups, err
+			},
 			Usage: func(name string, previous *resources.Sample) (resources.Report, resources.Sample, error) {
 				return editorHost.UsageReport(name, previous, 500*time.Millisecond)
 			},
@@ -744,6 +764,15 @@ func run(args []string, out, stderr io.Writer) error {
 		return h.Deploy(positional, deploy)
 	case "logs clear":
 		return h.ClearLogs(positional, clearLogs)
+	case "errors":
+		name, id := "", ""
+		if len(positional) > 0 {
+			name = positional[0]
+		}
+		if len(positional) > 1 {
+			id = positional[1]
+		}
+		return h.LaravelErrors(name, id, laravelErrors)
 	case "restart", "logs":
 		if group != "" {
 			names, err := groupApps(m, group)

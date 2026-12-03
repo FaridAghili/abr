@@ -5,6 +5,9 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
+
+	"abr/internal/laravellog"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -37,6 +40,7 @@ func TestReadLogsPerAppSourcesAndRefresh(t *testing.T) {
 				t.Fatal("per-app log reader is not visible")
 			}
 			m.appAction(app, "logs")
+			press(m, tea.KeyDown) // Past Laravel errors.
 			if kind == "application" || kind == "deployment" {
 				press(m, tea.KeyDown)
 			}
@@ -89,7 +93,8 @@ func TestAllAppLogsShareOneScrollableView(t *testing.T) {
 				t.Fatal("all-app log menu missing from Tools")
 			}
 			m.allLogsMenu()
-			m.next() // Read logs.
+			m.next()              // Read logs.
+			press(m, tea.KeyDown) // Past Laravel errors.
 			if kind != "journal" {
 				press(m, tea.KeyDown)
 			}
@@ -153,6 +158,7 @@ func TestDiskAndLogOptionsFitSmallTerminals(t *testing.T) {
 		m.readLogsForm(nil)
 		press(m, tea.KeyDown)
 		press(m, tea.KeyDown)
+		press(m, tea.KeyDown)
 		view = viewText(m)
 		if !strings.Contains(view, "Deployment file logs") || lipgloss.Width(view) > size.Width || lipgloss.Height(view) > size.Height {
 			t.Fatalf("log source clipped at %dx%d: %s", size.Width, size.Height, view)
@@ -170,6 +176,7 @@ func TestReadLogsForAppNamedClearDoesNotRunClearCommand(t *testing.T) {
 		m := newModel(o)
 		m.appMenu(app)
 		m.appAction(app, "logs")
+		press(m, tea.KeyDown) // Past Laravel errors.
 		if kind == "application" {
 			press(m, tea.KeyDown)
 		}
@@ -182,5 +189,76 @@ func TestReadLogsForAppNamedClearDoesNotRunClearCommand(t *testing.T) {
 		if !isLogView(args) || args[1] == "clear" || !strings.Contains(strings.Join(args, " "), "-- clear") {
 			t.Fatal("reading this app would invoke log clearing")
 		}
+	}
+}
+
+func TestLaravelErrorsListOpensOneError(t *testing.T) {
+	o := testOptions(t)
+	app := navigationApp("example")
+	saveApps(t, o, app)
+	seen := time.Date(2026, 12, 4, 10, 42, 0, 0, time.Local)
+	groups := []laravellog.Group{
+		{ID: "aaaa1111", Level: laravellog.Error, Exception: `Illuminate\Database\QueryException`, Message: "SQLSTATE[23000] \x1b[31mDuplicate", Location: "app/Services/Orders.php:41", Count: 214, Last: seen, New: true},
+		{ID: "bbbb2222", Level: laravellog.Error, Message: "Payment gateway timeout", Count: 3, Last: seen.Add(-time.Hour)},
+	}
+	loads := 0
+	o.LaravelErrors = func(name string) ([]laravellog.Group, error) {
+		loads++
+		if name != app.Name {
+			t.Errorf("loaded %s", name)
+		}
+		return groups, nil
+	}
+	called := make(chan []string, 2)
+	o.RunCommand = func(args []string, out io.Writer) error {
+		called <- args
+		_, err := io.WriteString(out, "stack trace\n")
+		return err
+	}
+	m := newModel(o)
+	m.appMenu(app)
+	m.appAction(app, "logs")
+	if !strings.Contains(m.form.View(), "Laravel errors") {
+		t.Fatal("Laravel errors is not offered")
+	}
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 30})
+	m.next()
+	finishLogView(t, m)
+	view := viewText(m)
+	if loads != 1 || m.title != "example / Laravel errors" || !strings.Contains(view, "214×") || !strings.Contains(view, "NEW · QueryException: SQLSTATE[23000]") || !strings.Contains(view, "app/Services/Orders.php:41") {
+		t.Fatalf("error list not shown:\n%s", view)
+	}
+	if strings.Contains(m.View().Content, "\x1b[31mDuplicate") {
+		t.Fatal("log text can send terminal escapes")
+	}
+	press(m, tea.KeyDown)
+	m.next()
+	finishLogView(t, m)
+	if got := strings.Join(<-called, " "); got != "errors example bbbb2222" || !strings.Contains(m.output, "stack trace") {
+		t.Fatalf("opened %s", got)
+	}
+	press(m, tea.KeyEscape)
+	if m.title != "example / Laravel errors" || m.output != "" {
+		t.Fatalf("leaving an error did not return to the list: %s", m.title)
+	}
+	press(m, tea.KeyEscape)
+	if m.title != app.Name {
+		t.Fatalf("leaving the list did not return to the app: %s", m.title)
+	}
+
+	// Without errors, the command says what it searched.
+	groups = nil
+	m.appAction(app, "logs")
+	m.next()
+	finishLogView(t, m)
+	if got := strings.Join(<-called, " "); got != "errors example" {
+		t.Fatalf("empty list ran %s", got)
+	}
+
+	nuxt := app
+	nuxt.Type = "nuxt"
+	m.readLogsForm(&nuxt)
+	if strings.Contains(m.form.View(), "grouped, newest first") {
+		t.Fatal("Nuxt app offered Laravel errors")
 	}
 }

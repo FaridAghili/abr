@@ -45,3 +45,29 @@ func TestReadLogsCLIOptionsAndAllAppPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestErrorsCLIOptions(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{"--config", filepath.Join(dir, "config.toml"), "--state-dir", filepath.Join(dir, "state"), "--apps-dir", filepath.Join(dir, "apps")}
+	for _, app := range [][]string{{"api", "laravel"}, {"site", "nuxt"}} {
+		if _, err := invoke(t, append(paths, "register", "--config-only", "--name", app[0], "--type", app[1], "--domain", app[0]+".example.com")...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, err := invoke(t, append(paths, "errors", "--all", "--since", "24h", "--level", "warning", "--grep", "timeout", "--dry-run")...)
+	if err != nil || !strings.Contains(out, "Would group api's timeout entries at WARNING") || strings.Contains(out, "site") {
+		t.Fatalf("all-app preview: %s %v", out, err)
+	}
+	for _, args := range [][]string{
+		{"errors"},
+		{"errors", "--all", "api"},
+		{"errors", "api", "abc", "extra"},
+		{"errors", "site"},
+		{"errors", "api", "--since", "soon"},
+		{"errors", "api", "--level", "loud"},
+	} {
+		if _, err := invoke(t, append(append(paths, args...), "--dry-run")...); err == nil {
+			t.Errorf("accepted %v", args)
+		}
+	}
+}

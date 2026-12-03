@@ -21,6 +21,7 @@ import (
 
 	"abr/internal/backup"
 	"abr/internal/config"
+	"abr/internal/laravellog"
 	"abr/internal/resources"
 	"abr/internal/table"
 )
@@ -40,6 +41,8 @@ type Options struct {
 	BackupTrust                                          func(string, io.Writer) error
 	EnvEditor                                            func(string) (*exec.Cmd, func() (bool, error), error)
 	ArtisanShell                                         func(string) (*exec.Cmd, error)
+	// LaravelErrors groups a Laravel app's recent log errors, newest first.
+	LaravelErrors func(string) ([]laravellog.Group, error)
 	// Usage measures since previous, or over a short window when it is nil.
 	Usage func(string, *resources.Sample) (resources.Report, resources.Sample, error)
 }
