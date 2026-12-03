@@ -296,12 +296,18 @@ func (h Host) configurePHP() error {
 	if err := h.setupConfig("php-cli.ini.tmpl", filepath.Join(base, "cli/conf.d/99-abr.ini"), h.verifyPHP); err != nil {
 		return err
 	}
-	if err := h.setupConfig("php-fpm.ini.tmpl", filepath.Join(base, "fpm/conf.d/99-abr.ini"), func() error {
+	reloadFPM := func() error {
 		if err := h.command("/usr/sbin/php-fpm"+services.PHPVersion, "--test"); err != nil {
 			return err
 		}
 		return h.command("systemctl", "reload", "php"+services.PHPVersion+"-fpm")
-	}); err != nil {
+	}
+	if err := h.setupConfig("php-fpm.ini.tmpl", filepath.Join(base, "fpm/conf.d/99-abr.ini"), reloadFPM); err != nil {
+		return err
+	}
+	// FPM's [global] options are read from its included pool files too; app
+	// pools are named abr-NAME.conf, so this name never collides with one.
+	if err := h.setupConfig("php-fpm-global.conf.tmpl", filepath.Join(base, "fpm/pool.d/00-abr-global.conf"), reloadFPM); err != nil {
 		return err
 	}
 	// A reload keeps the original master process's privilege settings. Restart
@@ -319,7 +325,7 @@ func (h Host) configurePHP() error {
 }
 
 func requireSetupTemplates(source fs.FS) error {
-	for _, name := range []string{"hostname.cfg.tmpl", "caddy-default.caddy.tmpl", "caddy-site.caddy.tmpl", "caddy-maintenance.caddy.tmpl", "caddy-admin.service.conf.tmpl", "nuxt.service.tmpl", "octane.service.tmpl", "php-fpm-pool.conf.tmpl", "queue-worker.service.tmpl", "scheduler.service.tmpl", "scheduler.timer.tmpl", "nightwatch.service.tmpl", "inertia-ssr.service.tmpl", "reverb.service.tmpl", "php-cli.ini.tmpl", "php-fpm.ini.tmpl", "php-fpm.service.conf.tmpl", "ssh-hardening.conf.tmpl", "mysql-hardening.cnf.tmpl", "redis-hardening.conf.tmpl", "redis.service.conf.tmpl", "automatic-updates.conf.tmpl", "backup.service.tmpl", "backup.timer.tmpl", "swapfile.swap.tmpl", "swap-sysctl.conf.tmpl", "zshrc.tmpl"} {
+	for _, name := range []string{"hostname.cfg.tmpl", "caddy-default.caddy.tmpl", "caddy-site.caddy.tmpl", "caddy-maintenance.caddy.tmpl", "caddy-admin.service.conf.tmpl", "nuxt.service.tmpl", "octane.service.tmpl", "php-fpm-pool.conf.tmpl", "queue-worker.service.tmpl", "scheduler.service.tmpl", "scheduler.timer.tmpl", "nightwatch.service.tmpl", "inertia-ssr.service.tmpl", "reverb.service.tmpl", "php-cli.ini.tmpl", "php-fpm.ini.tmpl", "php-fpm-global.conf.tmpl", "php-fpm.service.conf.tmpl", "ssh-hardening.conf.tmpl", "mysql-hardening.cnf.tmpl", "redis-hardening.conf.tmpl", "redis.service.conf.tmpl", "automatic-updates.conf.tmpl", "backup.service.tmpl", "backup.timer.tmpl", "swapfile.swap.tmpl", "swap-sysctl.conf.tmpl", "zshrc.tmpl"} {
 		if info, err := fs.Stat(source, name); err != nil || !info.Mode().IsRegular() {
 			return fmt.Errorf("missing embedded template %s", name)
 		}

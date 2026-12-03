@@ -47,6 +47,14 @@ type data struct {
 // SitePath is the Caddy site file of an app, shared by its live and maintenance configurations.
 func SitePath(a config.App) string { return "/etc/caddy/abr.d/abr-" + a.Name + ".caddy" }
 
+// PoolPath is the app's PHP-FPM pool file in the shared FPM.
+func PoolPath(a config.App) string {
+	return "/etc/php/" + PHPVersion + "/fpm/pool.d/abr-" + a.Name + ".conf"
+}
+
+// PoolSocket is where the app's PHP-FPM pool listens.
+func PoolSocket(a config.App) string { return "/run/php/abr-" + a.Name + ".sock" }
+
 // render fills one template with the managed marker in front, so every
 // generated file identifies itself as abr's.
 func render(templates, source string, d data) ([]byte, error) {
@@ -124,7 +132,7 @@ func Render(a config.App, r ports.Registry, templates, state string) (Plan, erro
 	d := data{Name: a.Name, User: a.User, Directory: a.Directory, Type: a.Type, WebDriver: a.Web.Driver,
 		Domain: a.Domain, ReverbDomain: a.Reverb.Domain, SiteDomains: strings.Join(append([]string{a.Domain}, a.Domains...), ", "), Aliases: a.Aliases,
 		PHPBinary: "/usr/bin/php" + PHPVersion, NodeBinary: "/usr/bin/node", OctaneWorkers: a.Web.Workers, QueueWorkers: a.Queue.Workers,
-		ManagedEnvironmentFile: filepath.Join(state, "env", a.Name+".env"), FPMSocket: "/run/php/abr-" + a.Name + ".sock",
+		ManagedEnvironmentFile: filepath.Join(state, "env", a.Name+".env"), FPMSocket: PoolSocket(a),
 	}
 	d.EmbedPaths = a.Embedding.Paths
 	d.FrameAncestors = a.Embedding.FrameAncestors()
@@ -207,7 +215,7 @@ func Render(a config.App, r ports.Registry, templates, state string) (Plan, erro
 		return Plan{}, err
 	}
 	if p.FPM {
-		if err := add("php-fpm-pool.conf.tmpl", "/etc/php/"+PHPVersion+"/fpm/pool.d/abr-"+a.Name+".conf"); err != nil {
+		if err := add("php-fpm-pool.conf.tmpl", PoolPath(a)); err != nil {
 			return Plan{}, err
 		}
 	}

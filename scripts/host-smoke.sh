@@ -215,6 +215,8 @@ grep -Fx $'127.0.1.1\tabr-ci-vps' /etc/hosts
 getent hosts abr-ci-vps >/dev/null
 grep -Fx 'preserve_hostname: true' /etc/cloud/cloud.cfg.d/99-abr-hostname.cfg
 grep -Fx 'manage_etc_hosts: false' /etc/cloud/cloud.cfg.d/99-abr-hostname.cfg
+# FPM must read [global] from the included pool file, so reloads let requests finish.
+sudo /usr/sbin/php-fpm8.5 -tt 2>&1 | grep -E 'process_control_timeout = 10s?$'
 fixture_caddy_version() {
   local stable installed
   # Feed the optional API credential through stdin, never curl's arguments.

@@ -1,0 +1,6 @@
+; Managed by abr; edit the source template instead.
+[global]
+; A reload of the shared FPM restarts every app's workers. Let running requests
+; finish for up to this long instead of killing them, which visitors of every
+; PHP app would see as HTTP 502. New requests wait meanwhile.
+process_control_timeout = 10s

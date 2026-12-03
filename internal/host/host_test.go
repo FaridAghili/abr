@@ -370,7 +370,7 @@ func TestValidationFailureRestoresFilesAndManifest(t *testing.T) {
 				return nil
 			}
 			p.Files[1].Data = []byte(services.Marker + "invalid caddy configuration")
-			if err := h.apply(a, registry, p); err == nil {
+			if err := h.apply(a, registry, p, false); err == nil {
 				t.Fatal("configuration failure ignored")
 			}
 			for _, f := range p.Files {
@@ -397,7 +397,7 @@ func TestUnmanagedFilesAndCorruptManifestRefused(t *testing.T) {
 	if err := h.write(p.Files[1].Path, []byte("unrelated config"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := h.apply(a, registry, p); err == nil {
+	if err := h.apply(a, registry, p, false); err == nil {
 		t.Fatal("overwrote unmanaged config")
 	}
 	if err := h.write(h.manifestPath(a.Name), []byte(`{"Version":1,"App":"app","User":"abr-app","Files":["/etc/passwd"]}`), 0600); err != nil {

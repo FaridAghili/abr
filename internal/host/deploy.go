@@ -327,7 +327,9 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	}
 	// In-place deployment deliberately has downtime after preflight succeeds;
 	// visitors see a 503 maintenance page until the new release serves.
-	if err := timed("stop app", func() error { return h.disable(a) }); err != nil {
+	// A restore enables the app later with a full start, so only a deploy that
+	// starts the app itself keeps its PHP-FPM pool loaded meanwhile.
+	if err := timed("stop app", func() error { return h.stop(a, !o.deferEnable) }); err != nil {
 		return err
 	}
 	// Frontend-first is the default; apps whose builds invoke Artisan can opt
@@ -453,7 +455,7 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		h.note("Built %s in %s", a.Name, formatSeconds(time.Since(started).Seconds()))
 		return nil
 	}
-	if err := timed("start app", func() error { return h.enable(a, r) }); err != nil {
+	if err := timed("start app", func() error { return h.start(a, r, true) }); err != nil {
 		return err
 	}
 	if err := timed("cache:clear", func() error { return h.clearReleasedCache(a, plan.Environment) }); err != nil {

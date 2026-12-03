@@ -66,7 +66,7 @@ func (h Host) fileAllowed(a config.App, path string) bool {
 	if path != filepath.Clean(path) {
 		return false
 	}
-	if path == filepath.Join(h.Manager.StateDir, "env", a.Name+".env") || path == services.SitePath(a) || path == "/etc/php/"+services.PHPVersion+"/fpm/pool.d/abr-"+a.Name+".conf" {
+	if path == filepath.Join(h.Manager.StateDir, "env", a.Name+".env") || path == services.SitePath(a) || path == services.PoolPath(a) {
 		return true
 	}
 	return filepath.Dir(path) == "/etc/systemd/system" && (unitAllowed(a.Name, filepath.Base(path)) || filepath.Base(path) == "abr-"+a.Name+"-queue@.service")
@@ -152,6 +152,13 @@ func (h Host) Enable(name string) error {
 }
 
 func (h Host) enable(a config.App, r ports.Registry) error {
+	return h.start(a, r, false)
+}
+
+// start installs and starts the app's services. With reusePool, an unchanged
+// PHP-FPM pool that is already serving stays as it is: reloading the shared
+// FPM restarts every PHP app's workers and empties their shared OPcache.
+func (h Host) start(a config.App, r ports.Registry, reusePool bool) error {
 	p, err := services.Render(a, r, h.TemplatesDir, h.Manager.StateDir)
 	if err != nil {
 		return err
@@ -179,7 +186,7 @@ func (h Host) enable(a config.App, r ports.Registry) error {
 			}
 		}
 	}
-	if err := h.apply(a, r, p); err != nil {
+	if err := h.apply(a, r, p, reusePool); err != nil {
 		return err
 	}
 	if h.DryRun {
@@ -211,7 +218,7 @@ func stopUnits(units []string) []string {
 	return slices.Compact(all)
 }
 
-func (h Host) apply(a config.App, r ports.Registry, p services.Plan) (result error) {
+func (h Host) apply(a config.App, r ports.Registry, p services.Plan, reusePool bool) (result error) {
 	old, existed, err := h.loadManifest(a)
 	if err != nil {
 		return err
@@ -354,7 +361,7 @@ func (h Host) apply(a config.App, r ports.Registry, p services.Plan) (result err
 			}
 		}
 	}
-	if p.FPM || old.FPM {
+	if (p.FPM || old.FPM) && !(reusePool && h.poolUnchanged(a, p, old, backup)) {
 		if err := h.command("systemctl", "reload", "php"+services.PHPVersion+"-fpm"); err != nil {
 			return err
 		}
@@ -398,7 +405,7 @@ func (h Host) ready(a config.App, r ports.Registry, m manifest) error {
 	deadline := time.Now().Add(readyTimeout)
 	if m.FPM {
 		for {
-			connection, err := net.DialTimeout("unix", h.path("/run/php/abr-"+a.Name+".sock"), 250*time.Millisecond)
+			connection, err := net.DialTimeout("unix", h.path(services.PoolSocket(a)), 250*time.Millisecond)
 			if err == nil {
 				connection.Close()
 				break
@@ -444,6 +451,14 @@ func (h Host) Disable(name string) error {
 }
 
 func (h Host) disable(a config.App) error {
+	return h.stop(a, false)
+}
+
+// stop stops the app's services and serves its maintenance page. With
+// keepPool, its PHP-FPM pool stays loaded: no request reaches it while the
+// site answers 503, and removing it would reload the shared FPM, which
+// interrupts every PHP app on the server.
+func (h Host) stop(a config.App, keepPool bool) error {
 	m, exists, err := h.loadManifest(a)
 	if err != nil {
 		return err
@@ -463,7 +478,7 @@ func (h Host) disable(a config.App) error {
 		}
 	}
 	for _, path := range m.Files {
-		if strings.HasPrefix(path, "/etc/php/") {
+		if strings.HasPrefix(path, "/etc/php/") && !keepPool {
 			if err := h.removeFile(path); err != nil {
 				return err
 			}
@@ -476,7 +491,7 @@ func (h Host) disable(a config.App) error {
 			return err
 		}
 	}
-	if m.FPM {
+	if m.FPM && !keepPool {
 		if err := h.command("/usr/sbin/php-fpm"+services.PHPVersion, "--test"); err != nil {
 			return err
 		}
@@ -512,6 +527,31 @@ func (h Host) writeMaintenanceSite(a config.App) error {
 		return err
 	}
 	return h.formatCaddy(f.Path)
+}
+
+// poolUnchanged reports whether the app's PHP-FPM pool was installed before
+// apply with the content it has now, and FPM still serves it.
+func (h Host) poolUnchanged(a config.App, p services.Plan, old manifest, backup map[string]*services.File) bool {
+	if !p.FPM || !old.FPM || h.DryRun {
+		return false
+	}
+	path := services.PoolPath(a)
+	before := backup[path]
+	if before == nil {
+		return false
+	}
+	for _, f := range p.Files {
+		if f.Path == path && bytes.Equal(f.Data, before.Data) {
+			connection, err := net.DialTimeout("unix", h.path(services.PoolSocket(a)), time.Second)
+			if err != nil {
+				return false
+			}
+			connection.Close()
+			h.say("PHP-FPM pool of %s is unchanged; other apps' PHP workers keep running", a.Name)
+			return true
+		}
+	}
+	return false
 }
 
 func (h Host) stopUnit(unit string) error {
