@@ -24,6 +24,10 @@ Abr 1.0.0 is the initial release for fresh Ubuntu 26.04 LTS AMD64 servers.
   existing app with the same name.
 - Restores start each app as soon as it is built, Laravel APIs first, and keep
   going past a failed app with a retry command for it.
+- Laravel errors grouped by cause, newest first, with counts, the app code
+  location and errors new since the last deployment, each viewable in full.
+- Deploys keep other apps' PHP requests running: PHP-FPM reloads let requests
+  finish and are skipped when an app's pool is unchanged.
 - Colored tables for backup and service status, checks, ports, apps, disk and
   resource reports in the menu and terminal; piped output stays plain for scripts.
 
