@@ -12,9 +12,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"abr/internal/backup"
 	"abr/internal/config"
+	"abr/internal/storage"
 )
 
 func addSecondBackupApp(t *testing.T, h Host) {
@@ -344,5 +346,57 @@ func TestRestoreUsesNewestSharedFilesFromAppBackups(t *testing.T) {
 		if err := fresh.validateFullBackup(m, stage); err != nil || len(m.Apps) != 2 {
 			t.Fatal("merged backup invalid", err)
 		}
+	}
+}
+
+func TestAppBackupWritesWithoutHostLockAndRefusesReplacedUploads(t *testing.T) {
+	h, _, output, cleanup := fullFixture(t, false)
+	defer cleanup()
+	directory := filepath.Dir(output)
+	c, err := config.Load(h.Manager.ConfigPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uploads := filepath.Join(h.path(c.Apps[0].Directory), "storage/app")
+	if _, err := os.Stat(filepath.Join(uploads, "private/private.txt")); err != nil {
+		t.Fatal("fixture uploads missing", err)
+	}
+	writes := 0
+	h.backupWritten = func() {
+		writes++
+		// Other abr commands can take the host lock while the archive is packed.
+		if err := storage.WithLockWait(filepath.Join(h.Manager.StateDir, "host.lock"), 100*time.Millisecond, func() error { return nil }); err != nil {
+			t.Fatal("host lock held while writing the archive:", err)
+		}
+	}
+	if err := h.BackupApps([]string{c.Apps[0].Name}, BackupOptions{OutputDir: directory}); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(directory, c.Apps[0].Name+"-*.tar.gz"))
+	if writes != 1 || len(files) != 1 {
+		t.Fatal("archive not published", writes, files)
+	}
+	if err := os.Remove(files[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	// A restore or purge meanwhile replaces the uploads that were being read.
+	h.backupWritten = func() {
+		if err := os.Rename(uploads, uploads+".old"); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(uploads, 0750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err = h.BackupApps([]string{c.Apps[0].Name}, BackupOptions{OutputDir: directory})
+	if err == nil || !strings.Contains(err.Error(), "uploads were replaced during the backup; archive not published") {
+		t.Fatal("replaced uploads not refused:", err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(directory, "*")); len(files) != 0 {
+		t.Fatal("partial archive left behind", files)
+	}
+	if stages, _ := filepath.Glob(filepath.Join(h.path(h.Manager.StateDir), ".app-backup*")); len(stages) != 0 {
+		t.Fatal("staging data retained", stages)
 	}
 }

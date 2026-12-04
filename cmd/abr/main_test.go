@@ -505,3 +505,15 @@ func TestOnlineAppBackupCLIAndDestinationPreview(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandActivityNamesTheCommand(t *testing.T) {
+	if got := commandActivity("deploy", []string{"--group", "crm"}); got != "abr deploy --group crm" {
+		t.Fatal(got)
+	}
+	if got := commandActivity("tui", nil); got != "an abr menu action" {
+		t.Fatal(got)
+	}
+	if got := commandActivity("deploy", []string{"a\nb", strings.Repeat("x", 200)}); strings.ContainsAny(got, "\n") || len([]rune(got)) != 120 {
+		t.Fatal(got)
+	}
+}

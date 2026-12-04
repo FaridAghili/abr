@@ -143,7 +143,12 @@ type Host struct {
 	// Set while a deployment writes details to its log; see note.
 	progress io.Writer
 	// How long to wait for host.lock; zero uses the interactive default.
-	lockWait     time.Duration
+	lockWait time.Duration
+	// Marks this operation as background work in host.lock; see locked.
+	background bool
+	// Activity names this command to abr processes waiting for host.lock,
+	// e.g. "abr deploy --group shop". It must not contain secrets.
+	Activity     string
 	Manager      manager.Manager
 	TemplatesDir string
 	AppsDir      string
@@ -154,6 +159,8 @@ type Host struct {
 	caddyFetch func(string, int64) ([]byte, error)
 	check      func() error
 	root       string
+	// Called after an app archive is written without the host lock.
+	backupWritten func()
 }
 
 func Require() error {
@@ -237,8 +244,25 @@ func (h Host) locked(fn func() error) error {
 	if err := h.trustedDirectory(h.path(h.Manager.StateDir)); err != nil {
 		return err
 	}
-	return storage.WithLockWait(filepath.Join(h.Manager.StateDir, "host.lock"), cmp.Or(h.lockWait, storage.DefaultLockWait), fn)
+	holder := storage.Holder{PID: os.Getpid(), Activity: cmp.Or(h.Activity, "an abr command"), Started: time.Now().UTC(), Background: h.background}
+	return storage.WithHolder(filepath.Join(h.Manager.StateDir, "host.lock"), storage.Lock{
+		Holder: holder,
+		Wait: func(other storage.Holder) time.Duration {
+			wait := cmp.Or(h.lockWait, storage.DefaultLockWait)
+			if other.Background {
+				// Background work finishes on its own; failing would only make
+				// the owner retry by hand.
+				wait = max(wait, backgroundLockWait)
+			}
+			return wait
+		},
+		Waiting: func(other storage.Holder) { h.note("Waiting for %s to finish", other) },
+	}, fn)
 }
+
+// backgroundLockWait bounds waits for background work such as a scheduled
+// backup's capture, and that work's own wait for a long deployment.
+const backgroundLockWait = 30 * time.Minute
 
 func (h Host) path(path string) string {
 	if h.root == "" {

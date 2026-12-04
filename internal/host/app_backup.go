@@ -79,7 +79,7 @@ func (h Host) BackupApps(names []string, o BackupOptions) error {
 	if o.Due {
 		// The hourly timer runs unattended; wait out a long deployment rather
 		// than recording a failed attempt.
-		h.lockWait = 30 * time.Minute
+		h.lockWait = backgroundLockWait
 	}
 	var selected []config.App
 	err := h.locked(func() error {
@@ -153,13 +153,21 @@ func selectBackupApps(c config.Config, names []string, all bool) ([]config.App, 
 	return selected, nil
 }
 
-// backupApp captures one app under the host lock, then transfers, prunes and
-// records the result without holding it.
+// backupApp stages one app under the host lock, writes its archive without
+// it, and publishes the archive only after confirming under the lock that the
+// app was not removed or replaced meanwhile. It then transfers, prunes and
+// records the result without holding the lock.
 func (h Host) backupApp(name string, o BackupOptions) (result error) {
 	started := time.Now().UTC()
 	defer func() { result = errors.Join(result, h.recordBackup(name, started, result)) }()
+	h.Activity, h.background = "backup of "+name, true
+	if o.Due {
+		h.Activity = "scheduled backup of " + name
+	}
 	var output, checksum string
 	keep := 0
+	var capture *appCapture
+	defer func() { capture.close() }()
 	err := h.locked(func() error {
 		// Archive names have one-second resolution. Captures are serialized by
 		// the host lock, so holding it into the next second keeps names unique.
@@ -192,11 +200,30 @@ func (h Host) backupApp(name string, o BackupOptions) (result error) {
 				return err
 			}
 			output = filepath.Join(o.OutputDir, a.Name+"-"+started.Format("20060102150405")+".tar.gz")
-			checksum, err = h.captureAppBackup(a, c, r, settings, shared, output)
+			capture, err = h.stageAppBackup(a, c, r, settings, shared)
 			return err
 		})
 	})
 	if err != nil {
+		return fmt.Errorf("backup %s: %w", name, err)
+	}
+	// Packing the archive is the slow part; other abr commands need not wait.
+	temporary, checksum, err := h.writeAppBackup(capture, filepath.Dir(output))
+	if temporary != "" {
+		defer os.Remove(temporary)
+	}
+	if err != nil {
+		return fmt.Errorf("backup %s: %w", name, err)
+	}
+	if h.backupWritten != nil {
+		h.backupWritten()
+	}
+	if err := h.locked(func() error {
+		if err := h.checkAppCapture(capture); err != nil {
+			return err
+		}
+		return publishFile(temporary, output)
+	}); err != nil {
 		return fmt.Errorf("backup %s: %w", name, err)
 	}
 	// Bound local archives too, including ones retained after failed transfers.
@@ -350,9 +377,29 @@ func (h Host) prepareAppBackupDirectory(c config.Config, directory string) error
 	return nil
 }
 
-// captureAppBackup publishes output and returns its SHA256, hashed while writing.
-// captureAppBackup publishes output and returns its SHA256, hashed while writing.
-func (h Host) captureAppBackup(a config.App, c config.Config, r ports.Registry, settings backup.Settings, shared, output string) (string, error) {
+// appCapture is an app backup staged under the host lock. The uploads in live
+// are read in place after the lock is released, so sources records where each
+// was opened for checkAppCapture.
+type appCapture struct {
+	app       string
+	directory string
+	stage     string
+	live      map[string]*os.Root
+	sources   map[string]string
+	manifest  backup.Manifest
+}
+
+func (c *appCapture) close() {
+	if c == nil {
+		return
+	}
+	closeLiveTrees(c.live)
+	os.RemoveAll(c.stage)
+}
+
+// stageAppBackup runs under the host lock: it dumps the database, bundles the
+// code and copies small files into a private stage, and opens the uploads.
+func (h Host) stageAppBackup(a config.App, c config.Config, r ports.Registry, settings backup.Settings, shared string) (result *appCapture, err error) {
 	// This server's groups name other apps; restores keep the target's groups.
 	c.Apps, c.Groups = []config.App{a}, nil
 	appPorts := ports.Empty()
@@ -368,104 +415,141 @@ func (h Host) captureAppBackup(a config.App, c config.Config, r ports.Registry, 
 	}
 	records, err := h.backupRepositories(c)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	var creds *credentials
 	_, err = os.Lstat(h.path(h.credentialsPath(a.Name)))
 	if os.IsNotExist(err) && a.Type == "laravel" {
-		return "", fmt.Errorf("full app backup requires recorded managed MySQL credentials")
+		return nil, fmt.Errorf("full app backup requires recorded managed MySQL credentials")
 	}
 	if !os.IsNotExist(err) || a.Database.Enabled {
 		dbApp := a
 		dbApp.Database.Enabled = true
 		record, err := h.transferCredentials(dbApp)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		creds = &record
 	}
 	if a.Type == "laravel" {
 		if _, err := readProjectEnv(h.path(filepath.Join(a.Directory, ".env"))); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	stage, err := os.MkdirTemp(h.path(h.Manager.StateDir), ".app-backup-")
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	defer os.RemoveAll(stage)
+	capture := &appCapture{app: a.Name, directory: a.Directory, stage: stage, live: map[string]*os.Root{}, sources: map[string]string{}}
+	defer func() {
+		if err != nil {
+			capture.close()
+		}
+	}()
 	if err := backup.CopyTree(shared, stage); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := h.captureBackupCode(a, records[0], stage); err != nil {
-		return "", err
+		return nil, err
 	}
 	if creds != nil {
 		if err := os.MkdirAll(filepath.Join(stage, "sql"), 0700); err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := h.dumpDatabase(*creds, filepath.Join(stage, "sql", a.Name+".sql")); err != nil {
-			return "", err
+			return nil, err
 		}
 		data, err := json.Marshal(creds)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := os.MkdirAll(filepath.Join(stage, "state/databases"), 0700); err != nil {
-			return "", err
+			return nil, err
 		}
 		if err := os.WriteFile(filepath.Join(stage, "state/databases", a.Name+".json"), data, 0600); err != nil {
-			return "", err
+			return nil, err
 		}
 	}
 	if err := copyBackupFile(h.path(filepath.Join(a.Directory, ".env")), filepath.Join(stage, "apps", a.Name, ".env"), a.Type == "nuxt"); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := copyBackupFile(h.path(h.backupRecordPath(a.Name)), filepath.Join(stage, "state/backups", a.Name+".json"), true); err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := copyBackupFile(h.path(h.redisAccessPath(a.Name)), filepath.Join(stage, "state/redis", a.Name+".json"), true); err != nil {
-		return "", err
+		return nil, err
 	}
-	live := map[string]*os.Root{}
-	defer closeLiveTrees(live)
 	if a.Type == "laravel" {
-		if err := stageLiveTree(live, stage, "apps/"+a.Name+"/storage/app", h.path(a.Directory), "storage/app"); err != nil {
-			return "", err
+		name := "apps/" + a.Name + "/storage/app"
+		if err := stageLiveTree(capture.live, stage, name, h.path(a.Directory), "storage/app"); err != nil {
+			return nil, err
 		}
+		capture.sources[name] = filepath.Join(h.path(a.Directory), "storage/app")
 	}
-	m := backup.Manifest{Version: 1, Scope: "app", CreatedAt: time.Now().UTC(), Config: c, Ports: appPorts, Apps: records, Settings: settings}
-	f, err := os.CreateTemp(filepath.Dir(output), ".abr-app-backup-")
+	capture.manifest = backup.Manifest{Version: 1, Scope: "app", CreatedAt: time.Now().UTC(), Config: c, Ports: appPorts, Apps: records, Settings: settings}
+	return capture, nil
+}
+
+// writeAppBackup packs a staged capture into a private temporary file in
+// directory without the host lock and returns its path and SHA256, hashed
+// while writing. The caller removes the file.
+func (h Host) writeAppBackup(capture *appCapture, directory string) (string, string, error) {
+	f, err := os.CreateTemp(directory, ".abr-app-backup-")
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	defer os.Remove(f.Name())
 	defer f.Close()
 	hash := sha256.New()
-	if err := backup.Write(io.MultiWriter(f, hash), stage, &m, live); err != nil {
-		return "", err
+	if err := backup.Write(io.MultiWriter(f, hash), capture.stage, &capture.manifest, capture.live); err != nil {
+		return f.Name(), "", err
 	}
-	if err := h.validateFullBackup(m, stage); err != nil {
-		return "", err
+	if err := h.validateFullBackup(capture.manifest, capture.stage); err != nil {
+		return f.Name(), "", err
 	}
 	if err := f.Sync(); err != nil {
-		return "", err
+		return f.Name(), "", err
 	}
-	if err := f.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Link(f.Name(), output); err != nil {
-		return "", err
-	}
-	dir, err := os.Open(filepath.Dir(output))
+	return f.Name(), hex.EncodeToString(hash.Sum(nil)), f.Close()
+}
+
+// checkAppCapture runs under the host lock before publishing. Uploads were
+// read without it, so a removal, purge or restore meanwhile could have left a
+// partial archive; it is published only if the app and the upload directories
+// it read are still in place.
+func (h Host) checkAppCapture(capture *appCapture) error {
+	c, err := config.Load(h.Manager.ConfigPath)
 	if err != nil {
-		return "", err
+		return err
+	}
+	index := slices.IndexFunc(c.Apps, func(a config.App) bool { return a.Name == capture.app })
+	if index < 0 || c.Apps[index].Directory != capture.directory {
+		return fmt.Errorf("%s was removed or moved during the backup; archive not published", capture.app)
+	}
+	for name, tree := range capture.live {
+		read, err := tree.Stat(".")
+		if err != nil {
+			return err
+		}
+		current, err := os.Lstat(capture.sources[name])
+		if err != nil || !os.SameFile(read, current) {
+			return fmt.Errorf("%s uploads were replaced during the backup; archive not published", capture.app)
+		}
+	}
+	return nil
+}
+
+// publishFile links a synced temporary file to path, refusing to replace an
+// existing file, and syncs the directory.
+func publishFile(temporary, path string) error {
+	if err := os.Link(temporary, path); err != nil {
+		return err
+	}
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
 	}
 	defer dir.Close()
-	if err := dir.Sync(); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(hash.Sum(nil)), nil
+	return dir.Sync()
 }
 
 // The receiver publishes by hard link only after hashing and syncing the upload.

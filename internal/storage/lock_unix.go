@@ -4,29 +4,25 @@ package storage
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"syscall"
-	"time"
 )
 
-func lock(f *os.File, wait time.Duration) error {
-	deadline := time.Now().Add(wait)
+// tryLock takes an exclusive lock without blocking; false means another
+// process holds it.
+func tryLock(f *os.File) (bool, error) {
 	for {
 		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
-			return nil
+			return true, nil
 		}
 		if errors.Is(err, syscall.EINTR) {
 			continue
 		}
-		if !errors.Is(err, syscall.EWOULDBLOCK) {
-			return err
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return false, nil
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("timed out after %s waiting for another abr process", wait)
-		}
-		time.Sleep(25 * time.Millisecond)
+		return false, err
 	}
 }
 

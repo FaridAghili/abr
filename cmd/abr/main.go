@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/term"
 
@@ -148,6 +149,7 @@ func run(args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	command, args := args[0], args[1:]
+	h.Activity = commandActivity(command, args)
 	if command == "config" {
 		if len(args) == 0 || (args[0] != "validate" && args[0] != "example") {
 			return fmt.Errorf("use abr config validate or abr config example")
@@ -1059,4 +1061,23 @@ func (p *portFlags) Set(value string) error {
 	}
 	(*p)[parts[0]] = port
 	return nil
+}
+
+// commandActivity names this command to other abr processes waiting for the
+// host lock. Arguments carry no secrets: those are passed on stdin or in files.
+func commandActivity(command string, args []string) string {
+	if command == "tui" {
+		return "an abr menu action"
+	}
+	text := strings.Join(append([]string{"abr", command}, args...), " ")
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) {
+			return r
+		}
+		return '?'
+	}, text)
+	if runes := []rune(text); len(runes) > 120 {
+		text = string(runes[:117]) + "..."
+	}
+	return text
 }

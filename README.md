@@ -149,7 +149,9 @@ schedules** in the menu sets one schedule for a group of apps at a time, such
 as weekly for most sites and every 4h for busy shops. After a verified transfer no archive stays on the production server: an
 archive kept by a failed transfer is uploaded and removed on the next
 successful run. Schedules are `6h` (every 1-23 hours), `daily` or `weekly`; an hourly
-timer backs up each app when due. Older archives beyond `--keep` are deleted
+timer backs up each app when due. Other abr commands wait only while a
+backup dumps the database and saves the code, not while it packs uploads or
+transfers, and say which backup they are waiting for. Older archives beyond `--keep` are deleted
 where the backups are kept: on the backup server, which needs only SSH access
 and a private directory, or on this server without one. Archives contain secrets and are **not encrypted**. Keep a protected
 off-server copy and test restores. Restoring a directory uses the newest backup

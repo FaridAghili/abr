@@ -113,3 +113,67 @@ func TestLockWaitIsConfigurable(t *testing.T) {
 		t.Fatalf("longer wait did not acquire the lock: %v", err)
 	}
 }
+
+func TestLockNamesItsHolderAndWaitsLongerForBackgroundWork(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "host.lock")
+	started := time.Date(2026, 12, 4, 3, 0, 12, 0, time.UTC)
+	backupHolder := Holder{PID: 4242, Activity: "scheduled backup of shop", Started: started, Background: true}
+	release := make(chan struct{})
+	held := make(chan struct{})
+	done := make(chan error, 1)
+	go func() {
+		done <- WithHolder(path, Lock{Holder: backupHolder}, func() error { close(held); <-release; return nil })
+	}()
+	<-held
+	short := func(h Holder) time.Duration {
+		if h.Background {
+			return 5 * time.Second
+		}
+		return 100 * time.Millisecond
+	}
+	var seen []Holder
+	go func() { time.Sleep(300 * time.Millisecond); close(release) }()
+	err := WithHolder(path, Lock{Holder: Holder{PID: 1, Activity: "abr deploy shop", Started: started}, Wait: short, Waiting: func(h Holder) { seen = append(seen, h) }}, func() error { return nil })
+	if err != nil {
+		t.Fatalf("did not wait for background work: %v", err)
+	}
+	if len(seen) != 1 || seen[0] != backupHolder {
+		t.Fatalf("waiting callback: %+v", seen)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	// Released locks leave no record behind.
+	if data, err := os.ReadFile(path); err != nil || len(data) != 0 {
+		t.Fatalf("record outlived its holder: %q %v", data, err)
+	}
+
+	// An interactive holder gets the short wait, and the error names it.
+	release = make(chan struct{})
+	held = make(chan struct{})
+	go func() {
+		_ = WithHolder(path, Lock{Holder: Holder{PID: 7, Activity: "abr deploy --group crm", Started: started}}, func() error { close(held); <-release; return nil })
+	}()
+	<-held
+	defer close(release)
+	err = WithHolder(path, Lock{Wait: short}, func() error { return nil })
+	want := "timed out after 100ms waiting for abr deploy --group crm (pid 7, started 2026-12-04 03:00:12 UTC)"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("error does not name the holder: %v", err)
+	}
+}
+
+func TestLockWithoutRecordedHolder(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "plain.lock")
+	release := make(chan struct{})
+	held := make(chan struct{})
+	go func() {
+		_ = WithLock(path, func() error { close(held); <-release; return nil })
+	}()
+	<-held
+	defer close(release)
+	err := WithLockWait(path, 50*time.Millisecond, func() error { return nil })
+	if err == nil || !strings.Contains(err.Error(), "waiting for another abr process") {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
