@@ -12,9 +12,9 @@ func TestArtisanShellMenuAndReturn(t *testing.T) {
 	a := navigationApp("example")
 	saveApps(t, o, a)
 	called := false
-	o.ArtisanShell = func(name string) (*exec.Cmd, error) {
+	o.ArtisanShell = func(name string) (*exec.Cmd, func(), error) {
 		called = name == a.Name
-		return exec.Command("/bin/bash"), nil
+		return exec.Command("/bin/bash"), func() {}, nil
 	}
 	m := newModel(o)
 	m.width, m.height = 100, 45

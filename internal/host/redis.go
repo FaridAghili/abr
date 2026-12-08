@@ -336,6 +336,7 @@ func (h Host) applyRedisAccess() error {
 		if _, err := h.asUser(code, plan.Environment, true, php, "artisan", "config:cache", "--no-interaction"); err != nil {
 			failures = append(failures, fmt.Errorf("%s: refresh cached configuration failed (see abr artisan %s config:cache); running without a configuration cache", a.Name, a.Name))
 		}
+		h.refreshCachedCode(a)
 		if len(m.Units) > 0 {
 			if err := h.command("systemctl", append([]string{"restart"}, m.Units...)...); err != nil {
 				failures = append(failures, fmt.Errorf("%s: restart services: %w", a.Name, err))

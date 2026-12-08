@@ -440,3 +440,39 @@ func TestUnhealthyFirstServingReleaseStays(t *testing.T) {
 		})
 	}
 }
+
+func TestReleasesCompileTheirOwnViews(t *testing.T) {
+	h, r, _, a, _ := servingFixture(t)
+	if compiledViews(a) != "" {
+		t.Fatal("a checkout has release views")
+	}
+	if err := h.Deploy([]string{a.Name}, DeployOptions{NoPull: true}); err != nil {
+		t.Fatal(err)
+	}
+	live, _ := h.liveRelease(a)
+	views := "VIEW_COMPILED_PATH=" + filepath.Join(h.releaseDir(a, live), "bootstrap", "cache", "views")
+	made, optimized := -1, -1
+	for i, c := range r.calls {
+		text := strings.Join(c.Args, " ")
+		if strings.Contains(text, "mkdir -p -- "+strings.TrimPrefix(views, "VIEW_COMPILED_PATH=")) {
+			made = i
+		}
+		if strings.Contains(text, "artisan optimize") {
+			optimized = i
+			if !slices.Contains(c.Args, views) {
+				t.Fatalf("optimize without the release's view path: %s", text)
+			}
+		}
+	}
+	if made < 0 || optimized < made {
+		t.Fatalf("views directory made at %d, optimize at %d", made, optimized)
+	}
+	process, refresh, err := h.LaravelProcess(a.Name, []string{"view:cache"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(process.Args, views) || refresh == nil {
+		t.Fatalf("artisan without the serving release's view path: %v", process.Args)
+	}
+	refresh()
+}

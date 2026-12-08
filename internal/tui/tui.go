@@ -41,7 +41,8 @@ type Options struct {
 	BackupHostKey                                        func(io.Writer) (backup.HostKey, error)
 	BackupTrust                                          func(string, io.Writer) error
 	EnvEditor                                            func(string) (*exec.Cmd, func() (bool, error), error)
-	ArtisanShell                                         func(string) (*exec.Cmd, error)
+	// ArtisanShell also returns what to run once the shell ends.
+	ArtisanShell func(string) (*exec.Cmd, func(), error)
 	// ReleaseChoices returns an app's serving release and the others, newest first.
 	ReleaseChoices func(string) (string, []string, error)
 	// LaravelErrors groups a Laravel app's recent log errors, newest first.

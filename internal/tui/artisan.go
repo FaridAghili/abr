@@ -22,7 +22,7 @@ func (m *model) artisanShell(app config.App) tea.Cmd {
 	if m.options.ArtisanShell == nil {
 		return m.workflowError("Artisan shell", fmt.Errorf("Artisan shell is unavailable"))
 	}
-	command, err := m.options.ArtisanShell(app.Name)
+	command, refresh, err := m.options.ArtisanShell(app.Name)
 	if err != nil {
 		return m.workflowError("Artisan shell: "+app.Name, err)
 	}
@@ -33,6 +33,9 @@ func (m *model) artisanShell(app config.App) tea.Cmd {
 	m.page, m.title, m.form, m.busy = "output", "Artisan shell: "+app.Name, nil, true
 	m.next, m.current = nil, action{}
 	return tea.ExecProcess(command, func(err error) tea.Msg {
+		if refresh != nil {
+			refresh()
+		}
 		return artisanShellFinished{name: app.Name, err: err}
 	})
 }

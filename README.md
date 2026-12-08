@@ -56,7 +56,9 @@ sudo abr deploy api --no-pull
 
 Use `--type nuxt` for Nuxt. Laravel defaults to PHP-FPM with up to 8 on-demand
 workers; `--web-workers N` sets PHP-FPM's limit or the Octane process count.
-Octane, queues and scheduled jobs are optional. Set app secrets before deploying.
+Octane, queues and scheduled jobs are optional. Queue workers restart after an
+hour, or after a job leaves them above 128 MB, to contain memory leaks. Set app
+secrets before deploying.
 
 For WebSockets, a Laravel app can run Laravel Reverb at its own domain:
 `--reverb-domain ws.example.com` when registering, `abr edit api --reverb-domain ws.example.com`
@@ -114,7 +116,12 @@ serve before keeps its new release, since there is nothing to return to. The new
 kept. `sudo abr rollback api` serves the previous release again (`--release ID`
 picks one from `sudo abr releases api`, or **Roll back** in the app's menu); it
 does not change the database. A deployment refuses uncommitted edits in the
-serving release, since the new release is built from Git.
+serving release, since the new release is built from Git. PHP-FPM does not
+re-check PHP files for changes, since a release never changes once it serves:
+`abr artisan` and the menu's Artisan shell refresh cached configuration, routes
+and views when they end, and after editing a release's PHP by hand,
+`sudo abr restart api web` reloads it. Each release compiles its own Blade
+views, so a rollback renders its own views.
 
 The first deployment of an app turns its checkout at `/srv/apps/NAME` into its
 first release, so apps set up before releases need nothing else:

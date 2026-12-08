@@ -5,12 +5,13 @@ upload_max_filesize = 100M
 expose_php = Off
 display_errors = Off
 log_errors = On
-; Shared FPM cache. Keep timestamp validation for in-place deployments.
+; Release code never changes in place: each deployment uses new paths, and abr
+; drops changed compiled files from this shared cache, so files are not re-checked.
+realpath_cache_ttl = 600
 opcache.enable = 1
 ; Sized for many Laravel apps; shared memory is only used as scripts are cached.
 opcache.memory_consumption = 512
 opcache.interned_strings_buffer = 64
 opcache.max_accelerated_files = 200000
-opcache.validate_timestamps = 1
-opcache.revalidate_freq = 2
+opcache.validate_timestamps = 0
 opcache.jit = disable

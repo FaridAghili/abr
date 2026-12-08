@@ -334,12 +334,37 @@ func (h Host) releaseChanges(a config.App, env map[string]string, dir string) ([
 	}
 	var edited []string
 	for _, path := range changed {
-		first, _, _ := strings.Cut(path, "/")
-		if !slices.Contains(release.Shared(a.Type == "laravel"), first) {
+		// Builds rewrite their outputs even where a repository commits them.
+		if !release.Kept(path, a.Type == "laravel") {
 			edited = append(edited, path)
 		}
 	}
 	return edited, nil
+}
+
+// compiledViews is where a Laravel release compiles its Blade views. Laravel
+// names a compiled view by its path inside the app, so releases sharing
+// storage/ would overwrite each other's: the building release the serving
+// one's, and a rollback would render the newer release's views. Commands set
+// VIEW_COMPILED_PATH, which the configuration cache keeps. It is empty for
+// commands that do not run in a release.
+func compiledViews(a config.App) string {
+	parent, id := filepath.Split(filepath.Clean(a.Directory))
+	if a.Type != "laravel" || filepath.Base(parent) != release.Directory || !release.ValidID(id) {
+		return ""
+	}
+	return filepath.Join(a.Directory, "bootstrap", "cache", "views")
+}
+
+// refreshCachedCode drops the serving release's cached configuration, routes
+// and compiled views from OPcache after a command may have rebuilt them. PHP-FPM
+// does not re-check files, since release code never changes otherwise.
+func (h Host) refreshCachedCode(a config.App) {
+	code, err := h.code(a)
+	if err != nil || code == a.Directory {
+		return
+	}
+	h.forgetCompiledCode(a, filepath.Join(code, "bootstrap", "cache"), "")
 }
 
 // carryChanges copies a restored checkout's working changes into the first

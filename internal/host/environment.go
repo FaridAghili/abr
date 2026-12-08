@@ -372,6 +372,10 @@ func environmentProcess(a config.App, program string, args ...string) *exec.Cmd 
 }
 
 func appProcess(a config.App, environment map[string]string, program string, args ...string) *exec.Cmd {
+	if views := compiledViews(a); views != "" {
+		environment = copyEnvironment(environment)
+		environment["VIEW_COMPILED_PATH"] = views
+	}
 	command := []string{"--user", a.User, "--", "env", "-i", "HOME=/var/lib/abr-users/" + a.User, "USER=" + a.User, "LOGNAME=" + a.User, "LANG=C.UTF-8", "PATH=/usr/local/bin:/usr/bin:/bin"}
 	for _, key := range slices.Sorted(maps.Keys(environment)) {
 		if key != "PATH" && key != "HOME" && key != "USER" && key != "LOGNAME" {

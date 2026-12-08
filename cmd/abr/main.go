@@ -545,12 +545,14 @@ func run(args []string, out, stderr io.Writer) error {
 		if command == "shell" && !h.DryRun && !terminalAvailable(out) {
 			return fmt.Errorf("shell requires a terminal; use abr artisan APP COMMAND for scripts")
 		}
-		process, err := h.LaravelProcess(positional[0], positional[1:], command == "shell")
+		process, refresh, err := h.LaravelProcess(positional[0], positional[1:], command == "shell")
 		if err != nil || process == nil {
 			return err
 		}
 		process.Stdin, process.Stdout, process.Stderr = os.Stdin, out, stderr
-		return process.Run()
+		err = process.Run()
+		refresh()
+		return err
 	case "disk":
 		name := ""
 		if len(positional) == 1 {
@@ -612,7 +614,7 @@ func run(args []string, out, stderr io.Writer) error {
 			},
 			EnvEditor:      editorHost.EnvEditor,
 			ReleaseChoices: editorHost.ReleaseChoices,
-			ArtisanShell: func(name string) (*exec.Cmd, error) {
+			ArtisanShell: func(name string) (*exec.Cmd, func(), error) {
 				return editorHost.LaravelProcess(name, nil, true)
 			},
 			ComposerAuth: func(repository, username, password string, output io.Writer) error {

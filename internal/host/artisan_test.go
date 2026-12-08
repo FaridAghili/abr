@@ -14,7 +14,7 @@ func TestLaravelAccessUsesRecordedIdentityAndLiteralArguments(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"custom:admin", "--name=Jane Doe", "$(touch /tmp/unsafe)", "--force"}
-	process, err := h.LaravelProcess(app.Name, args, false)
+	process, _, err := h.LaravelProcess(app.Name, args, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +29,7 @@ func TestLaravelAccessUsesRecordedIdentityAndLiteralArguments(t *testing.T) {
 	if strings.Contains(out.String(), "Jane Doe") {
 		t.Fatal("command arguments logged")
 	}
-	shell, err := h.LaravelProcess(app.Name, nil, true)
+	shell, _, err := h.LaravelProcess(app.Name, nil, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestLaravelAccessUsesRecordedIdentityAndLiteralArguments(t *testing.T) {
 		t.Fatal("unsafe shell startup")
 	}
 	runner.users[app.User] = strings.Replace(runner.users[app.User], ":991:991:", ":0:0:", 1)
-	if _, err := h.LaravelProcess(app.Name, nil, false); err == nil {
+	if _, _, err := h.LaravelProcess(app.Name, nil, false); err == nil {
 		t.Fatal("accepted root account")
 	}
 }
@@ -54,7 +54,7 @@ func TestLaravelAccessRejectsUnregisteredAccountAndMissingDependencies(t *testin
 	if err := os.Remove(h.userPath(app)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.LaravelProcess(app.Name, nil, false); err == nil {
+	if _, _, err := h.LaravelProcess(app.Name, nil, false); err == nil {
 		t.Fatal("accepted unrecorded account")
 	}
 	if err := os.WriteFile(h.userPath(app), record, 0600); err != nil {
@@ -63,11 +63,11 @@ func TestLaravelAccessRejectsUnregisteredAccountAndMissingDependencies(t *testin
 	if err := os.Remove(filepath.Join(app.Directory, "vendor/autoload.php")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.LaravelProcess(app.Name, nil, false); err == nil {
+	if _, _, err := h.LaravelProcess(app.Name, nil, false); err == nil {
 		t.Fatal("accepted undeployed app")
 	}
 	h.DryRun = true
-	if process, err := h.LaravelProcess(app.Name, []string{"cache:clear"}, false); err != nil || process != nil {
+	if process, _, err := h.LaravelProcess(app.Name, []string{"cache:clear"}, false); err != nil || process != nil {
 		t.Fatal("preview prepared executable", err)
 	}
 }

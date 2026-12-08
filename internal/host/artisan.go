@@ -11,9 +11,11 @@ import (
 
 // LaravelProcess prepares a foreground Artisan command or interactive app shell.
 // Account checks run under the host lock; the foreground session does not hold it.
-func (h Host) LaravelProcess(name string, args []string, shell bool) (*exec.Cmd, error) {
-	var command *exec.Cmd
-	err := h.locked(func() error {
+// Call refresh once the process ends: a command such as optimize may have
+// rebuilt cached configuration, routes or views that PHP-FPM keeps compiled.
+func (h Host) LaravelProcess(name string, args []string, shell bool) (command *exec.Cmd, refresh func(), err error) {
+	refresh = func() {}
+	err = h.locked(func() error {
 		a, registry, err := h.application(name)
 		if err != nil {
 			return err
@@ -58,7 +60,8 @@ exec /bin/bash --noprofile --norc -i`
 			command = appProcess(code, plan.Environment, php, append([]string{"artisan"}, args...)...)
 		}
 		command.Dir = h.path(code.Directory)
+		refresh = func() { h.refreshCachedCode(a) }
 		return nil
 	})
-	return command, err
+	return command, refresh, err
 }

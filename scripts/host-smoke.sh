@@ -499,7 +499,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 Route::get('/', fn () => response('Laravel fixture database='.DB::select('SELECT 1 AS ok')[0]->ok)->withHeaders(['X-Powered-By' => 'fixture-runtime', 'Strict-Transport-Security' => 'max-age=0', 'X-Frame-Options' => 'DENY', 'X-Content-Type-Options' => 'fixture-invalid', 'Referrer-Policy' => 'unsafe-url']));
 Route::get('/ads/banner', fn () => response('dynamic banner fixture')->withHeaders(['X-Frame-Options' => 'DENY', 'Content-Security-Policy' => "script-src 'self'"]));
-Route::get('/php-config', fn () => response()->json(['expose_php' => ini_get('expose_php'), 'display_errors' => ini_get('display_errors'), 'opcache' => ini_get('opcache.enable'), 'unprivileged' => posix_geteuid() !== 0, 'no_new_privs' => (bool) preg_match('/^NoNewPrivs:\s+1$/m', file_get_contents('/proc/self/status'))]));
+Route::get('/php-config', fn () => response()->json(['expose_php' => ini_get('expose_php'), 'display_errors' => ini_get('display_errors'), 'opcache' => ini_get('opcache.enable'), 'unprivileged' => posix_geteuid() !== 0, 'no_new_privs' => (bool) preg_match('/^NoNewPrivs:\s+1$/m', file_get_contents('/proc/self/status')), 'timestamps' => (bool) ini_get('opcache.validate_timestamps'), 'realpath_ttl' => ini_get('realpath_cache_ttl'), 'release_views' => (bool) preg_match('#^/srv/apps/fixture-php/releases/[^/]+/bootstrap/cache/views$#', config('view.compiled')), 'name' => config('app.name')]));
 PHP
 
 fixture_git() {
@@ -814,6 +814,16 @@ test "$php_missing_status" = 404
 fixture_security_headers "$fixture_source/php-missing-headers"
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"opcache":"1"'
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"unprivileged":true,"no_new_privs":true'
+# Release code is not re-checked, and each release compiles its own views.
+curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"timestamps":false,"realpath_ttl":"600","release_views":true'
+sudo find /srv/apps/fixture-php/current/bootstrap/cache/views -name '*.php' | grep -q .
+# abr artisan drops the configuration it rebuilt from PHP-FPM's cache.
+fixture_app_name=$(sudo grep '^APP_NAME=' /srv/apps/fixture-php/.env)
+sudo runuser -u abr-fixture-php -- sed -i 's/^APP_NAME=.*/APP_NAME=AbrRefreshed/' /srv/apps/fixture-php/.env
+abr_ci artisan fixture-php config:cache
+curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"name":"AbrRefreshed"'
+printf '%s\n' "$fixture_app_name" | sudo runuser -u abr-fixture-php -- sh -c 'sed -i "s|^APP_NAME=.*|$(cat)|" /srv/apps/fixture-php/.env'
+abr_ci artisan fixture-php config:cache
 fixture_static_cache fixture-php.localhost /srv/apps/fixture-php/current/public abr-fixture-php
 sudo runuser -u abr-fixture-php -- sh -c 'printf "public upload fixture" > /srv/apps/fixture-php/storage/app/public/abr-upload.png'
 curl --fail --silent --show-error --insecure --resolve fixture-php.localhost:443:127.0.0.1 \

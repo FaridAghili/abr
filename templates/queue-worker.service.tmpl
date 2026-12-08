@@ -23,7 +23,7 @@ SystemCallArchitectures=native
 User={{.User}}
 WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}
-ExecStart={{unit .PHPBinary}} artisan queue:work --sleep=3 --tries=3 --timeout=60 --no-interaction
+ExecStart={{unit .PHPBinary}} artisan queue:work --sleep=3 --tries=3 --timeout=60 --max-time=3600 --no-interaction
 Restart=always
 RestartSec=5
 TimeoutStopSec=120

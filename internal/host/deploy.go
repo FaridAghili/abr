@@ -159,6 +159,10 @@ func (h Host) asUserStderr(a config.App, environment map[string]string, private 
 			environment["GIT_SSH_COMMAND"] = h.gitSSH()
 		}
 	}
+	if views := compiledViews(a); views != "" {
+		environment = copyEnvironment(environment)
+		environment["VIEW_COMPILED_PATH"] = views
+	}
 	return h.unprivilegedStderr(a.User, "/var/lib/abr-users/"+a.User, a.Directory, environment, private, stderr, name, args...)
 }
 
@@ -476,6 +480,9 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		}
 		// optimize clears each cache it rebuilds (config, events, routes, views),
 		// and the application cache is cleared once the new release serves.
+		if err := run("mkdir", "-p", "--", compiledViews(build)); err != nil {
+			return err
+		}
 		if err := run(php, "artisan", "optimize", "--no-interaction"); err != nil {
 			return err
 		}
