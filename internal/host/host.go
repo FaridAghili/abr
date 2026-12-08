@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"abr/internal/config"
 	"abr/internal/manager"
 	"abr/internal/storage"
 	"abr/internal/table"
@@ -157,8 +158,10 @@ type Host struct {
 	Runner       Runner
 	// Only tests override these; CLI exposes no guard bypass or alternate host root.
 	caddyFetch func(string, int64) ([]byte, error)
-	check      func() error
-	root       string
+	// Requests an app's health check URL; nil sends it to this server's Caddy.
+	healthGet func(a config.App, url string, follow bool) (int, error)
+	check     func() error
+	root      string
 	// Called after an app archive is written without the host lock.
 	backupWritten func()
 }

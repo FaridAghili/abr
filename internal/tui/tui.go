@@ -22,6 +22,7 @@ import (
 	"abr/internal/backup"
 	"abr/internal/config"
 	"abr/internal/laravellog"
+	"abr/internal/release"
 	"abr/internal/resources"
 	"abr/internal/table"
 )
@@ -41,6 +42,8 @@ type Options struct {
 	BackupTrust                                          func(string, io.Writer) error
 	EnvEditor                                            func(string) (*exec.Cmd, func() (bool, error), error)
 	ArtisanShell                                         func(string) (*exec.Cmd, error)
+	// ReleaseChoices returns an app's serving release and the others, newest first.
+	ReleaseChoices func(string) (string, []string, error)
 	// LaravelErrors groups a Laravel app's recent log errors, newest first.
 	LaravelErrors func(string) ([]laravellog.Group, error)
 	// Usage measures since previous, or over a short window when it is nil.
@@ -346,7 +349,8 @@ func (m *model) appMenu(app config.App) tea.Cmd {
 	m.notice = ""
 	m.context = clean(app.Domain + " · User: " + app.User)
 	choices := []huh.Option[string]{
-		huh.NewOption("Deploy", "deploy"), huh.NewOption("Service status", "status"),
+		huh.NewOption("Deploy", "deploy"), huh.NewOption("Roll back", "rollback"),
+		huh.NewOption("Service status", "status"),
 		huh.NewOption("Resource usage · live", "usage"),
 		huh.NewOption("Restart services", "restart"), huh.NewOption("Read logs", "logs"),
 		huh.NewOption("Edit .env", "edit-env"),
@@ -427,6 +431,8 @@ func (m *model) appAction(app config.App, selected string) tea.Cmd {
 		return m.statsMonitor(app.Name)
 	case "deploy":
 		return m.deployForm(app.Name)
+	case "rollback":
+		return m.rollbackForm(app)
 	case "logs":
 		return m.readLogsForm(&app)
 	case "restart":
@@ -523,17 +529,58 @@ func (m *model) deployForm(name string) tea.Cmd {
 		if noPull {
 			args = append(args, "--no-pull")
 		}
-		note := "Visitors see a 503 maintenance page while assets are built, Composer packages are installed and services restart; Nuxt apps fetch code and Node packages before stopping. Failures are reported and leave the maintenance page up; completed changes are not automatically rolled back."
+		note := "Builds a new release while the current one keeps serving, then switches to it. If it fails its health check, the previous release serves again. A failed build changes nothing visitors see."
 		if c, err := config.Load(m.options.ConfigPath); err == nil {
 			for _, app := range c.Apps {
 				if app.Type == "laravel" && (name == "" || app.Name == name) {
-					note += " Laravel deployments also run database migrations."
+					note += " Laravel apps show a 503 maintenance page only while pending database migrations run."
 					break
 				}
 			}
 		}
 		return m.review(action{title: title, args: args, note: note})
-	}, huh.NewGroup(huh.NewSelect[bool]().Title("Source code").Description("Pull your latest committed code, or deploy the current files.\nExample: current checkout for a first deployment after cloning.").Options(huh.NewOption("Pull latest code", false), huh.NewOption("Use current checkout", true)).Value(&noPull)))
+	}, huh.NewGroup(huh.NewSelect[bool]().Title("Source code").Description("Pull your latest committed code, or deploy the current files.\nExample: current checkout for a first deployment after cloning.").Options(huh.NewOption("Pull latest code", false), huh.NewOption("Rebuild the deployed code", true)).Value(&noPull)))
+}
+
+// rollbackForm serves an earlier release again: the previous one by default.
+func (m *model) rollbackForm(app config.App) tea.Cmd {
+	choices := []huh.Option[string]{huh.NewOption("Previous release", "")}
+	if m.options.ReleaseChoices != nil {
+		live, others, err := m.options.ReleaseChoices(app.Name)
+		notice := ""
+		switch {
+		case err != nil:
+			notice = err.Error()
+		case live == "":
+			notice = app.Name + " has no releases yet; deploy it first."
+		case len(others) == 0:
+			notice = app.Name + " has no earlier release to roll back to."
+		}
+		if notice != "" {
+			cmd := m.appMenu(app)
+			m.notice = notice
+			return cmd
+		}
+		choices = choices[:0]
+		for _, id := range others {
+			label := id
+			if built, err := release.Time(id); err == nil {
+				label = built.Local().Format("2006-01-02 15:04") + " · commit " + id[len(id)-12:]
+			}
+			if id > live {
+				label += " · newer"
+			}
+			choices = append(choices, huh.NewOption(label, id))
+		}
+	}
+	var selected string
+	return m.setForm("form", "Roll back "+app.Name, func() tea.Cmd {
+		args := []string{"rollback", app.Name}
+		if selected != "" {
+			args = append(args, "--release", selected)
+		}
+		return m.review(action{title: "Roll back " + app.Name, args: args, note: "Serves the chosen release again and restarts its services. The database is not changed: migrations from newer releases stay applied."})
+	}, huh.NewGroup(huh.NewSelect[string]().Title("Release to serve").Description("Releases kept on this server, newest first.\nExample: the release before today's deployment.").Options(choices...).Value(&selected)))
 }
 func (m *model) review(a action) tea.Cmd {
 	if m.form != nil && m.page == "form" {

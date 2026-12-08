@@ -28,6 +28,9 @@ Abr 1.0.0 is the initial release for fresh Ubuntu 26.04 LTS AMD64 servers.
   going past a failed app with a retry command for it.
 - Laravel errors grouped by cause, newest first, with counts, the app code
   location and errors new since the last deployment, each viewable in full.
+- Release-folder deploys: each deployment builds beside the serving code and
+  switches atomically, pausing only while pending migrations run, rolls back on
+  a failed migration or health check, and keeps 3 releases for `abr rollback`.
 - Deploys keep other apps' PHP requests running: PHP-FPM reloads let requests
   finish and are skipped when an app's pool is unchanged.
 - Colored tables for backup and service status, checks, ports, apps, disk and

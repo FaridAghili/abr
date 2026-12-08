@@ -159,7 +159,7 @@ func (h Host) enable(a config.App, r ports.Registry) error {
 // PHP-FPM pool that is already serving stays as it is: reloading the shared
 // FPM restarts every PHP app's workers and empties their shared OPcache.
 func (h Host) start(a config.App, r ports.Registry, reusePool bool) error {
-	p, err := services.Render(a, r, h.TemplatesDir, h.Manager.StateDir)
+	p, err := h.render(a, r)
 	if err != nil {
 		return err
 	}
@@ -180,8 +180,12 @@ func (h Host) start(a config.App, r ports.Registry, reusePool bool) error {
 		if a.Type == "laravel" {
 			required = []string{"artisan", "vendor/autoload.php", "public/index.php", ".env"}
 		}
+		code, err := h.code(a)
+		if err != nil {
+			return err
+		}
 		for _, path := range required {
-			if _, err := os.Stat(h.path(filepath.Join(a.Directory, path))); err != nil {
+			if _, err := os.Stat(h.path(filepath.Join(code, path))); err != nil {
 				return fmt.Errorf("%s: missing %s; run abr deploy first: %w", a.Name, path, err)
 			}
 		}

@@ -60,7 +60,7 @@ func TestDisableServesMaintenancePageAndRemoveDeletesIt(t *testing.T) {
 	}
 }
 
-func TestNuxtInstallsPackagesBeforeStopping(t *testing.T) {
+func TestFailedBuildKeepsServingAndDiscardsTheRelease(t *testing.T) {
 	for _, kind := range []string{"nuxt", "laravel"} {
 		t.Run(kind, func(t *testing.T) {
 			h, r, _, a := fixture(t)
@@ -73,6 +73,9 @@ func TestNuxtInstallsPackagesBeforeStopping(t *testing.T) {
 				if err := os.WriteFile(filepath.Join(a.Directory, ".output/server/index.mjs"), nil, 0644); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := os.MkdirAll(filepath.Join(a.Directory, "node_modules"), 0755); err != nil {
+				t.Fatal(err)
 			}
 			if _, err := h.Register(a, nil); err != nil {
 				t.Fatal(err)
@@ -93,27 +96,33 @@ func TestNuxtInstallsPackagesBeforeStopping(t *testing.T) {
 			if err := h.Deploy([]string{a.Name}, DeployOptions{NoPull: true}); err == nil {
 				t.Fatal("simulated build failure reported success")
 			}
-			install, stop := -1, -1
+			install := -1
 			for i, c := range r.calls {
 				args := strings.Join(c.Args, " ")
 				if c.Name == "runuser" && strings.Contains(args, "npm ci --include=dev") {
 					install = i
 				}
-				if c.Name == "systemctl" && c.Args[0] == "stop" && stop < 0 {
-					stop = i
+				if c.Name == "systemctl" && (c.Args[0] == "stop" || c.Args[0] == "disable") {
+					t.Fatalf("a failed build stopped the serving app: %v", c.Args)
 				}
 			}
-			if install < 0 || stop < 0 {
-				t.Fatalf("missing install or stop: %d %d", install, stop)
+			if install < 0 {
+				t.Fatal("packages not installed")
 			}
-			if (kind == "nuxt") != (install < stop) {
-				t.Fatalf("%s: npm ci at %d, stop at %d", kind, install, stop)
+			// The unfinished release is gone and the moved packages are back.
+			if ids, err := h.releases(a); err != nil || len(ids) != 0 {
+				t.Fatalf("unfinished release kept: %v %v", ids, err)
+			}
+			if _, err := os.Stat(filepath.Join(a.Directory, "node_modules")); err != nil {
+				t.Fatal("node_modules not returned to the serving code", err)
+			}
+			if _, err := os.Lstat(filepath.Join(a.Directory, "current")); !os.IsNotExist(err) {
+				t.Fatal("current switched after a failed build")
 			}
 		})
 	}
 }
 
-// fpmReloads counts reloads of the shared PHP-FPM, which restart every app's workers.
 func fpmReloads(r *fakeRunner) int {
 	n := 0
 	for _, c := range r.calls {

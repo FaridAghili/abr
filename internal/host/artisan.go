@@ -24,7 +24,11 @@ func (h Host) LaravelProcess(name string, args []string, shell bool) (*exec.Cmd,
 		if err := h.project(a); err != nil {
 			return err
 		}
-		plan, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir)
+		plan, err := h.render(a, registry)
+		if err != nil {
+			return err
+		}
+		code, err := h.inCode(a)
 		if err != nil {
 			return err
 		}
@@ -36,7 +40,7 @@ func (h Host) LaravelProcess(name string, args []string, shell bool) (*exec.Cmd,
 			return err
 		}
 		for _, file := range []string{"artisan", "vendor/autoload.php"} {
-			info, err := os.Stat(h.path(filepath.Join(a.Directory, file)))
+			info, err := os.Stat(h.path(filepath.Join(code.Directory, file)))
 			if err != nil || !info.Mode().IsRegular() {
 				return fmt.Errorf("%s requires %s; deploy the Laravel app first", a.Name, file)
 			}
@@ -49,11 +53,11 @@ func (h Host) LaravelProcess(name string, args []string, shell bool) (*exec.Cmd,
 			script := `artisan() { ` + php + ` artisan "$@"; }; php() { ` + php + ` "$@"; }; export -f artisan php
 printf 'Run artisan cache:clear, artisan db:seed, or your admin command. Type exit to return.\n'
 exec /bin/bash --noprofile --norc -i`
-			command = appProcess(a, plan.Environment, "/bin/bash", "--noprofile", "--norc", "-c", script)
+			command = appProcess(code, plan.Environment, "/bin/bash", "--noprofile", "--norc", "-c", script)
 		} else {
-			command = appProcess(a, plan.Environment, php, append([]string{"artisan"}, args...)...)
+			command = appProcess(code, plan.Environment, php, append([]string{"artisan"}, args...)...)
 		}
-		command.Dir = h.path(a.Directory)
+		command.Dir = h.path(code.Directory)
 		return nil
 	})
 	return command, err

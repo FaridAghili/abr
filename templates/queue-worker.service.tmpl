@@ -21,7 +21,7 @@ RestrictRealtime=true
 LockPersonality=true
 SystemCallArchitectures=native
 User={{.User}}
-WorkingDirectory={{unitPath .Directory}}
+WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}
 ExecStart={{unit .PHPBinary}} artisan queue:work --sleep=3 --tries=3 --timeout=60 --no-interaction
 Restart=always

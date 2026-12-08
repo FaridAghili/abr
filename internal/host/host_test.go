@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -41,6 +42,12 @@ type fakeRunner struct {
 	fail             func(Command) error
 	dirty, processes bool
 	redisDatabases   string
+	// Release emulation: the files a commit holds, the bare flag, ignored
+	// checkout paths and whether migrations are pending.
+	tracked      map[string][]byte
+	bare         bool
+	ignored      []string
+	noMigrations bool
 }
 
 func (r *fakeRunner) Run(c Command) ([]byte, error) {
@@ -177,6 +184,9 @@ func (r *fakeRunner) Run(c Command) ([]byte, error) {
 				return nil, err
 			}
 		}
+		if out, handled, err := r.releaseCommand(c); handled {
+			return out, err
+		}
 		text := strings.Join(c.Args, " ")
 		if strings.Contains(text, "git status") && r.dirty {
 			return []byte(" M tracked-file\n"), nil
@@ -197,6 +207,9 @@ func (r *fakeRunner) Run(c Command) ([]byte, error) {
 	return nil, nil
 }
 
+// Services in tests settle at once.
+func init() { serviceSettle, opcacheTimeout = 0, 100*time.Millisecond }
+
 func fixture(t *testing.T) (Host, *fakeRunner, *bytes.Buffer, config.App) {
 	t.Helper()
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -206,6 +219,8 @@ func fixture(t *testing.T) (Host, *fakeRunner, *bytes.Buffer, config.App) {
 	runner := &fakeRunner{users: map[string]string{}}
 	var out bytes.Buffer
 	h := Host{Manager: manager.Manager{ConfigPath: filepath.Join(root, "state/config.toml"), StateDir: filepath.Join(root, "state"), Probe: func(int) error { return nil }}, TemplatesDir: "../../templates", AppsDir: filepath.Join(root, "apps"), Output: &out, Runner: runner, root: root, check: func() error { return nil }}
+	// Apps in tests are healthy unless a test says otherwise.
+	h.healthGet = func(config.App, string, bool) (int, error) { return http.StatusOK, nil }
 	a := config.App{Name: "app", User: "abr-app", Directory: filepath.Join(h.AppsDir, "app"), Type: "laravel", Domain: "app.localhost", Web: config.Web{Driver: "fpm"}}
 	if err := h.write("/etc/hostname", []byte("my-vps\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -349,7 +364,7 @@ func TestValidationFailureRestoresFilesAndManifest(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			p, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir)
+			p, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir, false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -393,7 +408,7 @@ func TestUnmanagedFilesAndCorruptManifestRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, _ := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir)
+	p, _ := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir, false)
 	if err := h.write(p.Files[1].Path, []byte("unrelated config"), 0644); err != nil {
 		t.Fatal(err)
 	}
@@ -634,7 +649,7 @@ func TestDeploymentGivesLaravelAppsTheirOwnRedisDatabases(t *testing.T) {
 	}
 }
 
-func TestDeploymentMigratesBeforeClearingDatabaseCache(t *testing.T) {
+func TestDeploymentBuildsAndCachesBeforeMigrating(t *testing.T) {
 	for _, order := range []string{"", config.BuildFrontendFirst, config.BuildComposerFirst} {
 		t.Run(order, func(t *testing.T) {
 			h, r, _, a := fixture(t)
@@ -642,18 +657,18 @@ func TestDeploymentMigratesBeforeClearingDatabaseCache(t *testing.T) {
 			if _, err := h.Register(a, nil); err != nil {
 				t.Fatal(err)
 			}
-			// Stop at cache clearing to inspect the first-deployment sequence without
+			// Stop at the migration to inspect the build sequence without
 			// simulating an active FPM socket.
 			r.fail = func(c Command) error {
-				if strings.Contains(strings.Join(c.Args, " "), "artisan optimize ") {
+				if strings.Contains(strings.Join(c.Args, " "), "artisan migrate --force") {
 					return testExit(9)
 				}
 				return nil
 			}
 			if err := h.Deploy([]string{a.Name}, DeployOptions{NoPull: true}); err == nil {
-				t.Fatal("expected the simulated cache clear failure")
+				t.Fatal("expected the simulated migration failure")
 			}
-			npmCI, npmBuild, composer, configClear, migrate, cacheClear := -1, -1, -1, -1, -1, -1
+			npmCI, npmBuild, composer, configClear, optimize, migrate := -1, -1, -1, -1, -1, -1
 			for i, c := range r.calls {
 				args := strings.Join(c.Args, " ")
 				if strings.Contains(args, "npm ci") {
@@ -668,15 +683,17 @@ func TestDeploymentMigratesBeforeClearingDatabaseCache(t *testing.T) {
 				if strings.Contains(args, "artisan config:clear") {
 					configClear = i
 				}
-				if strings.Contains(args, "artisan migrate") {
+				if strings.Contains(args, "artisan migrate --force") {
 					migrate = i
 				}
 				if strings.Contains(args, "artisan optimize ") {
-					cacheClear = i
+					optimize = i
 				}
 			}
-			if npmCI < 0 || npmBuild <= npmCI || composer <= npmCI || configClear <= npmBuild || configClear <= composer || migrate <= configClear || cacheClear <= migrate {
-				t.Fatalf("unsafe first-deploy order: npm ci=%d build=%d composer=%d config=%d migrate=%d cache=%d", npmCI, npmBuild, composer, configClear, migrate, cacheClear)
+			// The release is built and cached while the old one serves, so only
+			// migrations run behind the maintenance page.
+			if npmCI < 0 || npmBuild <= npmCI || composer <= npmCI || configClear <= npmBuild || configClear <= composer || optimize <= configClear || migrate <= optimize {
+				t.Fatalf("unsafe first-deploy order: npm ci=%d build=%d composer=%d config=%d optimize=%d migrate=%d", npmCI, npmBuild, composer, configClear, optimize, migrate)
 			}
 			if (order == config.BuildComposerFirst) != (composer < npmBuild) {
 				t.Fatalf("build order %q not honored: build=%d composer=%d", order, npmBuild, composer)
@@ -1039,4 +1056,209 @@ func TestDeploymentHistoryKeepsRecentRuns(t *testing.T) {
 			t.Fatalf("pruning removed %s: %v", name, err)
 		}
 	}
+}
+
+// userCommand returns the program and arguments a runuser command runs.
+func userCommand(args []string) (string, []string) {
+	for i, arg := range args {
+		if arg == "/usr/bin/setpriv" && i+3 < len(args) {
+			return args[i+3], args[i+4:]
+		}
+	}
+	return "", nil
+}
+
+// releaseCommand emulates the file and Git commands that build releases, so
+// deployments in tests create, switch and delete real release directories.
+func (r *fakeRunner) releaseCommand(c Command) ([]byte, bool, error) {
+	program, args := userCommand(c.Args)
+	if !strings.Contains(c.Dir, string(filepath.Separator)+"apps"+string(filepath.Separator)) {
+		return nil, false, nil
+	}
+	at := func(path string) string {
+		if filepath.IsAbs(path) {
+			return path
+		}
+		return filepath.Join(c.Dir, path)
+	}
+	operands := func(args []string) []string {
+		if i := slices.Index(args, "--"); i >= 0 {
+			return args[i+1:]
+		}
+		return args
+	}
+	switch program {
+	case "git":
+		if len(args) > 2 && args[0] == "-c" {
+			args = args[2:]
+		}
+		switch {
+		case len(args) > 2 && args[0] == "worktree" && args[1] == "add":
+			// The checkout is the commit until it is retired; tests edit it.
+			if !r.bare {
+				r.tracked = snapshot(c.Dir, r.ignored)
+			}
+			target := at(args[len(args)-2])
+			for name, data := range r.tracked {
+				path := filepath.Join(target, name)
+				if strings.HasSuffix(name, "/") {
+					if err := os.MkdirAll(path, 0755); err != nil {
+						return nil, true, err
+					}
+					continue
+				}
+				if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+					return nil, true, err
+				}
+				if err := os.WriteFile(path, data, 0644); err != nil {
+					return nil, true, err
+				}
+			}
+			return nil, true, os.MkdirAll(target, 0755)
+		case len(args) > 1 && args[0] == "worktree" && args[1] == "prune", len(args) > 0 && args[0] == "update-ref":
+			return nil, true, nil
+		case len(args) > 2 && args[0] == "config" && args[1] == "core.bare":
+			r.bare = args[2] == "true"
+			return nil, true, nil
+		case len(args) > 2 && args[0] == "config" && args[1] == "--get" && args[2] == "core.bare":
+			if r.bare {
+				return []byte("true\n"), true, nil
+			}
+			return nil, true, testExit(1)
+		case len(args) > 0 && args[0] == "ls-tree" && slices.Contains(args, "--"):
+			return nil, true, nil
+		case len(args) > 0 && args[0] == "ls-tree" && !slices.Contains(args, "-r"):
+			if r.tracked == nil {
+				r.tracked = snapshot(c.Dir, r.ignored)
+			}
+			top := map[string]bool{}
+			for name := range r.tracked {
+				first, _, _ := strings.Cut(name, "/")
+				top[first] = true
+			}
+			return []byte(strings.Join(slices.Sorted(maps.Keys(top)), "\x00")), true, nil
+		case len(args) > 0 && args[0] == "status" && slices.Contains(args, "--ignored"):
+			var entries []string
+			if r.dirty {
+				entries = append(entries, " M tracked-file")
+			}
+			for _, path := range r.ignored {
+				entries = append(entries, "!! "+path)
+			}
+			return []byte(strings.Join(entries, "\x00")), true, nil
+		}
+	case "php8.5", "/usr/bin/php8.5":
+		if len(args) > 1 && args[1] == "migrate:status" {
+			if r.noMigrations {
+				return nil, true, nil
+			}
+			return nil, true, testExit(64)
+		}
+	case "mkdir":
+		for _, path := range operands(args) {
+			if err := os.MkdirAll(at(path), 0755); err != nil {
+				return nil, true, err
+			}
+		}
+		return nil, true, nil
+	case "rm":
+		for _, path := range operands(args) {
+			if err := os.RemoveAll(at(path)); err != nil {
+				return nil, true, err
+			}
+		}
+		return nil, true, nil
+	case "ln":
+		paths := operands(args)
+		if err := os.Remove(at(paths[1])); err != nil && !os.IsNotExist(err) {
+			return nil, true, err
+		}
+		return nil, true, os.Symlink(paths[0], at(paths[1]))
+	case "mv":
+		paths := operands(args)
+		if slices.Contains(args, "-T") && len(paths) == 2 {
+			return nil, true, os.Rename(at(paths[0]), at(paths[1]))
+		}
+	case "cp":
+		paths := operands(args)
+		if slices.Contains(args, "--parents") {
+			destination := paths[len(paths)-1]
+			for _, path := range paths[:len(paths)-1] {
+				if err := copyTree(at(path), filepath.Join(at(destination), path)); err != nil {
+					return nil, true, err
+				}
+			}
+			return nil, true, nil
+		}
+		return nil, true, copyTree(at(paths[0]), at(paths[1]))
+	}
+	return nil, false, nil
+}
+
+// snapshot records a checkout's committed files: all but dependencies,
+// secrets, releases and ignored paths. Directory names end in a slash.
+func snapshot(root string, ignored []string) map[string][]byte {
+	files := map[string][]byte{}
+	filepath.WalkDir(root, func(path string, entry os.DirEntry, err error) error {
+		if err != nil || path == root {
+			return err
+		}
+		rel, _ := filepath.Rel(root, path)
+		for _, skip := range ignored {
+			if filepath.ToSlash(rel) == strings.TrimSuffix(skip, "/") {
+				if entry.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+		}
+		first, _, _ := strings.Cut(rel, string(filepath.Separator))
+		if slices.Contains([]string{"vendor", "node_modules", ".env", ".git", "releases", "current", ".abr-current"}, first) {
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			files[filepath.ToSlash(rel)+"/"] = nil
+			return nil
+		}
+		if entry.Type().IsRegular() {
+			files[filepath.ToSlash(rel)], _ = os.ReadFile(path)
+		}
+		return nil
+	})
+	return files
+}
+
+func copyTree(source, destination string) error {
+	info, err := os.Lstat(source)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		if err := os.MkdirAll(filepath.Dir(destination), 0755); err != nil {
+			return err
+		}
+		data, err := os.ReadFile(source)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(destination, data, info.Mode().Perm())
+	}
+	return filepath.WalkDir(source, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(source, path)
+		target := filepath.Join(destination, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0644)
+	})
 }

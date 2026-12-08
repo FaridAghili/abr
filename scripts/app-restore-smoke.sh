@@ -22,9 +22,9 @@ fixture_redis() {
   sudo cmp /srv/apps/fixture-php/.env "$abr_binary_directory/full-env-before"
   sudo cmp /var/lib/abr-ci/databases/fixture-php.json "$abr_binary_directory/full-db-before"
   sudo grep -Fx 'saved custom storage' /srv/apps/fixture-php/storage/app/custom/data.txt
-  sudo grep -Fx 'saved local configuration' /srv/apps/fixture-php/full-local.ini
+  sudo grep -Fx 'saved local configuration' /srv/apps/fixture-php/current/full-local.ini
   sudo grep -Fx 'saved private upload' /srv/apps/fixture-php/storage/app/private/full-private.txt
-  sudo test ! -e /srv/apps/fixture-php/public/full-latest.txt
+  sudo test ! -e /srv/apps/fixture-php/current/public/full-latest.txt
   sudo runuser -u abr-fixture-php -- /usr/bin/git -C /srv/apps/fixture-php rev-parse HEAD > "$abr_binary_directory/app-head-after"
   cmp "$abr_binary_directory/full-head-before" "$abr_binary_directory/app-head-after"
   sudo mysql --protocol=socket --user=root --batch --skip-column-names fixture_php <<'SQL' | grep -Fx 73

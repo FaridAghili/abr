@@ -131,7 +131,7 @@ func TestCaddyProxyHeaders(t *testing.T) {
 func startCaddyFixture(t *testing.T, caddy string, a config.App, r ports.Registry, replacements ...string) string {
 	t.Helper()
 	dir := t.TempDir()
-	plan, err := Render(a, r, "../../templates", dir)
+	plan, err := Render(a, r, "../../templates", dir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestRenderAllComponents(t *testing.T) {
 	if err := r.Ensure(a, config.Default().Ports, nil, func(int) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	p, err := Render(a, r, "../../templates", "/var/lib/abr")
+	p, err := Render(a, r, "../../templates", "/var/lib/abr", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestNuxtAndFPMTemplates(t *testing.T) {
 		if err := r.Ensure(a, config.Default().Ports, nil, func(int) error { return nil }); err != nil {
 			t.Fatal(err)
 		}
-		p, err := Render(a, r, "../../templates", "/var/lib/abr")
+		p, err := Render(a, r, "../../templates", "/var/lib/abr", false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -504,7 +504,7 @@ func TestTemplatesAreRequiredAndEditable(t *testing.T) {
 	r := ports.Empty()
 	_ = r.Ensure(a, config.Default().Ports, nil, func(int) error { return nil })
 	dir := t.TempDir()
-	if _, err := Render(a, r, dir, t.TempDir()); err == nil {
+	if _, err := Render(a, r, dir, t.TempDir(), false); err == nil {
 		t.Fatal("missing templates accepted")
 	}
 	for _, name := range []string{"nuxt.service.tmpl", "caddy-site.caddy.tmpl"} {
@@ -519,7 +519,7 @@ func TestTemplatesAreRequiredAndEditable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p, err := Render(a, r, dir, t.TempDir())
+	p, err := Render(a, r, dir, t.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +527,7 @@ func TestTemplatesAreRequiredAndEditable(t *testing.T) {
 		t.Fatal("edits ignored")
 	}
 	a.Domain = "*.app.test"
-	if _, err := Render(a, r, dir, t.TempDir()); err == nil {
+	if _, err := Render(a, r, dir, t.TempDir(), false); err == nil {
 		t.Fatal("wildcard domain accepted")
 	}
 }
@@ -541,7 +541,7 @@ func TestCanonicalRedirectsPreserveURIAndLeaveSubdomainAppsSeparate(t *testing.T
 			}
 			api := config.App{Name: "api", User: "abr-api", Directory: "/srv/apps/api", Type: "laravel", Domain: "api.example.com", Web: config.Web{Driver: "fpm"}}
 			for _, app := range []config.App{a, api} {
-				plan, err := Render(app, ports.Empty(), "../../templates", t.TempDir())
+				plan, err := Render(app, ports.Empty(), "../../templates", t.TempDir(), false)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -589,7 +589,7 @@ func TestCaddyTemplatesAdapt(t *testing.T) {
 			if err := r.Ensure(a, config.Default().Ports, nil, func(int) error { return nil }); err != nil {
 				t.Fatal(err)
 			}
-			plan, err := Render(a, r, "../../templates", t.TempDir())
+			plan, err := Render(a, r, "../../templates", t.TempDir(), false)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -692,7 +692,7 @@ func TestRenderReverb(t *testing.T) {
 	if err := r.Ensure(a, config.Default().Ports, nil, func(int) error { return nil }); err != nil {
 		t.Fatal(err)
 	}
-	p, err := Render(a, r, "../../templates", "/var/lib/abr")
+	p, err := Render(a, r, "../../templates", "/var/lib/abr", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -764,7 +764,7 @@ func TestCaddyReverbWebSocket(t *testing.T) {
 	a := reverbApp(t.TempDir())
 	r := ports.Empty()
 	r.Assignments = append(r.Assignments, ports.Assignment{App: a.Name, Purpose: "reverb", Port: upstream.Addr().(*net.TCPAddr).Port})
-	plan, err := Render(a, r, "../../templates", t.TempDir())
+	plan, err := Render(a, r, "../../templates", t.TempDir(), false)
 	if err != nil {
 		t.Fatal(err)
 	}

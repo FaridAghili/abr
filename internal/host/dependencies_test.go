@@ -106,7 +106,7 @@ func TestDeploymentReportsStepTimes(t *testing.T) {
 	deployUntilOptimize(t, h, r, nil)
 	// The terminal shows the steps that matter; commands stay in the log.
 	terminal := out.String()
-	for _, line := range []string{"Deploying app", "✓ Checked before stopping", "✓ Installed Node packages", "✓ Built frontend", "✓ Ran migrations", "✗ artisan optimize failed"} {
+	for _, line := range []string{"Deploying app", "✓ Checked before stopping", "✓ Installed Node packages", "✓ Built frontend", "✗ artisan optimize failed"} {
 		if !strings.Contains(terminal, line) {
 			t.Fatalf("%q missing from terminal output:\n%s", line, terminal)
 		}
@@ -126,7 +126,7 @@ func TestDeploymentReportsStepTimes(t *testing.T) {
 			t.Fatalf("%q missing from the log:\n%s", step, log)
 		}
 	}
-	if data, _ := os.ReadFile(paths[0]); !strings.Contains(string(data), `"Step": "artisan migrate"`) {
+	if data, _ := os.ReadFile(paths[0]); !strings.Contains(string(data), `"Step": "create release"`) {
 		t.Fatalf("history lacks step times: %s", data)
 	}
 }

@@ -685,7 +685,7 @@ func (h Host) restoreIntoServer(inputs []string, o RestoreOptions, parent string
 				if err := r.Ensure(a, c.Ports, restoreImports(a, x.m.Ports, r, c.Ports, probe), probe); err != nil {
 					return c, r, err
 				}
-				if _, err := services.Render(a, r, h.TemplatesDir, h.Manager.StateDir); err != nil {
+				if _, err := services.Render(a, r, h.TemplatesDir, h.Manager.StateDir, false); err != nil {
 					return c, r, err
 				}
 			}
@@ -950,15 +950,15 @@ func (h Host) restoreEachApp(apps []config.App, records []backup.App, restore fu
 		if err == nil && record.Enabled {
 			if err = h.enable(a, r); err == nil {
 				var plan services.Plan
-				if plan, err = services.Render(a, r, h.TemplatesDir, h.Manager.StateDir); err == nil {
-					err = h.clearReleasedCache(a, plan.Environment)
+				var code config.App
+				if plan, err = h.render(a, r); err == nil {
+					if code, err = h.inCode(a); err == nil {
+						err = h.clearReleasedCache(code, plan.Environment)
+					}
 				}
 			}
 			if err == nil {
 				err = h.deploymentHealth(a)
-			}
-			if err == nil && (a.Type == "nuxt" || fileExists(h.path(filepath.Join(a.Directory, "package.json")))) {
-				err = h.compressAssets(a, nil)
 			}
 		}
 		if err == nil {
@@ -1523,7 +1523,7 @@ func (h Host) validateFullBackup(m backup.Manifest, stage string) error {
 			}
 		}
 		// Saved templates are informational; this release's templates render.
-		if _, err := services.Render(a, m.Ports, templates, "/var/lib/abr"); err != nil {
+		if _, err := services.Render(a, m.Ports, templates, "/var/lib/abr", false); err != nil {
 			return err
 		}
 	}

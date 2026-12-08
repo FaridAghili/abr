@@ -18,6 +18,7 @@ import (
 
 	"abr/internal/config"
 	"abr/internal/ports"
+	"abr/internal/release"
 	"abr/internal/services"
 	"abr/internal/storage"
 	"abr/internal/table"
@@ -187,12 +188,12 @@ func (h Host) unprivilegedStderr(user, home, directory string, environment map[s
 }
 
 func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result error) {
-	plan, err := services.Render(a, r, h.TemplatesDir, h.Manager.StateDir)
+	plan, err := h.render(a, r)
 	if err != nil {
 		return err
 	}
 	started := time.Now().UTC()
-	commit := ""
+	commit, releaseID := "", ""
 	// Each step's duration goes to the log and history to show where time goes.
 	// The terminal gets one line per step that matters to the owner.
 	var steps []deployStep
@@ -215,7 +216,7 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	// Every deployment has a private log and result, including failed commands.
 	// Commands and their output go only to the log.
 	if !h.DryRun {
-		logPath := filepath.Join(h.Manager.StateDir, "deployments", a.Name, started.Format("20060102T150405.000000000Z"))
+		logPath := h.deploymentLogPath(a.Name, started)
 		if err := os.MkdirAll(filepath.Dir(h.path(logPath)), 0700); err != nil {
 			return err
 		}
@@ -230,7 +231,7 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		}
 		h.note("Deploying %s", a.Name)
 		defer func() {
-			record := deploymentRecord{App: a.Name, Commit: commit, Started: started.Format(time.RFC3339Nano), Finished: time.Now().UTC().Format(time.RFC3339Nano), Success: result == nil, Steps: steps}
+			record := deploymentRecord{App: a.Name, Commit: commit, Release: releaseID, Started: started.Format(time.RFC3339Nano), Finished: time.Now().UTC().Format(time.RFC3339Nano), Success: result == nil, Steps: steps}
 			if result != nil {
 				record.Error = result.Error()
 			}
@@ -239,12 +240,8 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 					result = errors.Join(result, err)
 				}
 			}
-			data, _ := json.MarshalIndent(record, "", "  ")
-			if err := storage.AtomicWrite(h.path(logPath+".json"), data); err != nil {
-				result = errors.Join(result, fmt.Errorf("save deployment history: %w", err))
-			}
-			if err := h.pruneDeploymentHistory(a.Name); err != nil {
-				result = errors.Join(result, fmt.Errorf("prune deployment history: %w", err))
+			if err := h.saveRecord(a, started, record); err != nil {
+				result = errors.Join(result, err)
 			}
 			if result != nil {
 				result = fmt.Errorf("%w\nFull log: %s.log", result, logPath)
@@ -260,46 +257,101 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	if err := h.permissions(a); err != nil {
 		return err
 	}
-	dirty, err := h.asUser(a, plan.Environment, true, "git", "status", "--porcelain")
+	env := plan.Environment
+	live, err := h.liveRelease(a)
 	if err != nil {
 		return err
 	}
-	// Restores preserve captured local changes and deploy without pulling, also
+	// Before its first release an app serves the checkout at its root. The
+	// first release is built beside it; the checkout goes once the release serves.
+	checkout := live == ""
+	from := a.Directory
+	if !checkout {
+		from = h.releaseDir(a, live)
+	}
+	// Restores keep captured local changes and deploy without pulling, also
 	// when a failed restored app is deployed again by hand.
 	_, pendingErr := os.Lstat(h.path(h.restorePendingPath(a.Name)))
 	if pendingErr != nil && !os.IsNotExist(pendingErr) {
 		return pendingErr
 	}
-	if len(strings.TrimSpace(string(dirty))) > 0 && !(o.NoPull && (o.deferEnable || pendingErr == nil)) {
-		return fmt.Errorf("working tree is dirty; commit/stash changes before deployment")
+	restoring := o.NoPull && (o.deferEnable || pendingErr == nil)
+	var changed, ignored []string
+	if checkout {
+		out, err := h.asUser(a, env, true, "git", "ls-tree", "--name-only", "HEAD", "--", release.Directory, release.Current)
+		if err != nil {
+			return err
+		}
+		if len(strings.TrimSpace(string(out))) > 0 {
+			return fmt.Errorf("the repository has its own %s or %s at its root, which abr needs for releases; rename it, then deploy again", release.Directory, release.Current)
+		}
+		if changed, ignored, err = h.checkoutChanges(a, env); err != nil {
+			return err
+		}
+		if len(changed) > 0 && !restoring {
+			return fmt.Errorf("working tree is dirty; commit/stash changes before deployment")
+		}
+	} else {
+		if !h.DryRun && !h.bare(a, env) {
+			// An earlier first release ended before its checkout was deleted.
+			if err := h.retireCheckout(a, env); err != nil {
+				return err
+			}
+		}
+		// A new release is built from the commit, so edits made by hand in
+		// the serving release would be lost.
+		edited, err := h.releaseChanges(a, env, from)
+		if err != nil {
+			return err
+		}
+		if len(edited) > 0 {
+			return fmt.Errorf("the serving release has uncommitted changes (%s); commit them or delete them, then deploy again", strings.Join(edited, ", "))
+		}
 	}
 	if err := timed("fetch", func() (err error) {
-		commit, err = h.deploymentTarget(a, plan.Environment, o.NoPull)
+		commit, err = h.deploymentTarget(a, env, o.NoPull)
 		return err
 	}); err != nil {
 		return err
 	}
-	if err := timed("preflight", func() error { return h.preflight(a, plan.Environment, commit, o.NoPull) }); err != nil {
-		return fmt.Errorf("preflight failed; app services were not stopped: %w", err)
+	if err := timed("preflight", func() error { return h.preflight(a, env, commit, o.NoPull) }); err != nil {
+		return fmt.Errorf("preflight failed; the serving release was not changed: %w", err)
 	}
-	// Git runs as the app user, so the files it writes already belong to it;
-	// enable secures ownership and web access again after the build.
-	merge := func() error {
-		if o.NoPull {
-			return nil
+	// Until the switch, a failure leaves the serving code as it was and
+	// discards the unfinished release.
+	var b *releaseBuild
+	switched := false
+	defer func() {
+		if result != nil && !switched && b != nil && !h.DryRun {
+			if err := h.discardRelease(a, b); err != nil {
+				result = errors.Join(result, fmt.Errorf("delete the unfinished release: %w", err))
+			}
 		}
-		return timed("git merge", func() error {
-			_, err := h.asUser(a, plan.Environment, true, "git", "merge", "--ff-only", commit)
-			return err
-		})
+	}()
+	if err := timed("create release", func() (err error) {
+		b, err = h.newRelease(a, env, commit, from)
+		return err
+	}); err != nil {
+		return err
 	}
+	releaseID = b.id
+	if restoring && checkout {
+		// A restore reproduces the backed-up working tree, ignored local
+		// configuration included, in its first release.
+		if err := h.carryChanges(a, env, b, append(changed, ignored...)); err != nil {
+			return err
+		}
+		ignored = nil
+	}
+	build := a
+	build.Directory = b.dir
 	php := "/usr/bin/php" + services.PHPVersion
 	run := func(name string, args ...string) error {
 		// Command output goes to the root-only deployment log, never to the
 		// terminal, so a failed build can be read while .env secrets that
 		// PHP or npm may print stay as private as .env itself.
 		err := timed(stepName(name, args), func() error {
-			_, err := h.asUser(a, plan.Environment, false, name, args...)
+			_, err := h.asUser(build, env, false, name, args...)
 			return err
 		})
 		if err == nil {
@@ -309,55 +361,36 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	}
 	installPackages := func() error {
 		if !h.DryRun {
-			if _, err := os.Stat(h.path(filepath.Join(a.Directory, "package-lock.json"))); err != nil {
+			if _, err := os.Stat(h.path(filepath.Join(b.dir, "package-lock.json"))); err != nil {
 				return fmt.Errorf("commit package-lock.json before deployment: %w", err)
 			}
 		}
-		return h.installAppPackages(a, run)
-	}
-	if a.Type == "nuxt" {
-		// The running Nuxt server uses only .output, so the new code and its
-		// Node packages arrive while the old release keeps serving.
-		if err := merge(); err != nil {
-			return err
-		}
-		if err := installPackages(); err != nil {
-			return err
-		}
-	}
-	// In-place deployment deliberately has downtime after preflight succeeds;
-	// visitors see a 503 maintenance page until the new release serves.
-	// A restore enables the app later with a full start, so only a deploy that
-	// starts the app itself keeps its PHP-FPM pool loaded meanwhile.
-	if err := timed("stop app", func() error { return h.stop(a, !o.deferEnable) }); err != nil {
-		return err
+		return h.installAppPackages(build, run)
 	}
 	// Frontend-first is the default; apps whose builds invoke Artisan can opt
 	// into installing Composer dependencies before the frontend build.
-	_, packageErr := os.Stat(h.path(filepath.Join(a.Directory, "package.json")))
+	_, packageErr := os.Stat(h.path(filepath.Join(b.dir, "package.json")))
 	frontend := a.Type == "nuxt" || packageErr == nil || h.DryRun
+	if packageErr != nil && !os.IsNotExist(packageErr) && !h.DryRun {
+		return packageErr
+	}
 	if a.Type == "laravel" {
-		if err := merge(); err != nil {
-			return err
-		}
 		if err := h.useOwnRedis(a, r); err != nil {
 			return err
 		}
 		if err := h.useOwnReverb(a); err != nil {
 			return err
 		}
-		if frontend {
-			if err := installPackages(); err != nil {
-				return err
-			}
-		} else if !os.IsNotExist(packageErr) {
-			return packageErr
+	}
+	if frontend {
+		if err := installPackages(); err != nil {
+			return err
 		}
 	}
 	composerFirst := a.BuildOrder == config.BuildComposerFirst
 	var composerKey string
 	if a.Type == "laravel" && !h.DryRun {
-		files, err := h.projectInputs(a, composerInputs)
+		files, err := h.projectInputs(build, composerInputs)
 		if err != nil {
 			return err
 		}
@@ -366,11 +399,11 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 			return err
 		}
 	}
-	// A fresh clone or restore has no vendor directory yet, and frontend builds
+	// A first release has no vendor directory to reuse, and frontend builds
 	// may import from it. Install the packages without Composer scripts first,
 	// since frontend-first apps' scripts may need the built assets.
 	if a.Type == "laravel" && frontend && !composerFirst {
-		if _, err := os.Stat(h.path(filepath.Join(a.Directory, "vendor/autoload.php"))); os.IsNotExist(err) {
+		if _, err := os.Stat(h.path(filepath.Join(b.dir, "vendor/autoload.php"))); os.IsNotExist(err) {
 			h.note("  No vendor directory yet; installing Composer packages without scripts before the frontend build")
 			if err := run("composer", "install", "--no-dev", "--no-scripts", "--no-interaction", "--prefer-dist"); err != nil {
 				return err
@@ -429,7 +462,7 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		if h.DryRun {
 			h.say("Would create public/storage link if absent")
 		} else {
-			path := h.path(filepath.Join(a.Directory, "public/storage"))
+			path := h.path(filepath.Join(b.dir, "public/storage"))
 			if info, err := os.Lstat(path); os.IsNotExist(err) {
 				if err := run(php, "artisan", "storage:link", "--no-interaction"); err != nil {
 					return err
@@ -440,34 +473,115 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 				return fmt.Errorf("public/storage exists but is not a symlink")
 			}
 		}
-	}
-	if a.Type == "laravel" {
-		if err := run(php, "artisan", "migrate", "--force", "--no-interaction"); err != nil {
-			return err
-		}
 		// optimize clears each cache it rebuilds (config, events, routes, views),
 		// and the application cache is cleared once the new release serves.
 		if err := run(php, "artisan", "optimize", "--no-interaction"); err != nil {
 			return err
 		}
 	}
+	if frontend {
+		// The release does not serve yet, so its assets are compressed before
+		// any visitor requests them.
+		if err := timed("brotli", func() error { return h.compressAssets(build, env) }); err != nil {
+			return err
+		}
+	}
+	if checkout && !h.DryRun {
+		missing, err := h.missingFromRelease(a, b, ignored)
+		if err != nil {
+			return err
+		}
+		if len(missing) > 0 {
+			shown := missing[:min(len(missing), 10)]
+			return fmt.Errorf("%d files in %s are not in Git and the new release does not build them, so they would be lost when releases replace the checkout: %s\nMove files the app writes into storage/, commit the others or delete them, then deploy again; %s keeps serving meanwhile", len(missing), a.Directory, strings.Join(shown, ", "), a.Name)
+		}
+	}
+	if err := h.releaseAccess(a, b.dir); err != nil {
+		return err
+	}
+	serving := !o.deferEnable && h.serving(a)
+	// A failed check that already failed before is not the new release's fault.
+	healthyBefore := false
+	if serving {
+		healthyBefore, _ = h.probeHealth(a)
+	}
+	paused := false
+	if a.Type == "laravel" {
+		pending := true
+		if !h.DryRun {
+			// Exits with 64 when migrations are pending, 1 without a migrations table.
+			_, err := h.asUser(build, env, false, php, "artisan", "migrate:status", "--pending=64", "--no-interaction")
+			pending = err != nil
+		}
+		if pending {
+			// The serving release must not run against a schema it may not
+			// know, so visitors get the maintenance page while migrations run.
+			if serving {
+				if err := timed("pause for migrations", func() error { return h.stop(a, true) }); err != nil {
+					return err
+				}
+				paused = true
+			}
+			if err := run(php, "artisan", "migrate", "--force", "--no-interaction"); err != nil {
+				if paused {
+					if startErr := h.start(a, r, true); startErr != nil {
+						return errors.Join(err, fmt.Errorf("restart the previous release: %w", startErr))
+					}
+					return fmt.Errorf("%w\nThe previous release serves again. Migrations that ran before the failure stay applied", err)
+				}
+				return err
+			}
+		} else {
+			h.note("  ✓ No pending migrations; the app keeps serving")
+		}
+	}
+	if err := timed("switch release", func() error { return h.switchRelease(a, b.id) }); err != nil {
+		return err
+	}
+	switched = true
 	if o.deferEnable {
+		if err := h.finishRelease(a, env, b, commit, live, checkout); err != nil {
+			return err
+		}
 		h.note("Built %s in %s", a.Name, formatSeconds(time.Since(started).Seconds()))
 		return nil
 	}
-	if err := timed("start app", func() error { return h.start(a, r, true) }); err != nil {
-		return err
+	servicesStarted := time.Now()
+	err = timed("start app", func() error { return h.start(a, r, true) })
+	if err == nil {
+		err = timed("cache:clear", func() error { return h.clearReleasedCache(build, env) })
 	}
-	if err := timed("cache:clear", func() error { return h.clearReleasedCache(a, plan.Environment) }); err != nil {
-		return err
+	if err == nil {
+		err = timed("health check", func() error {
+			healthy, detail := h.checkHealth(a, servicesStarted)
+			if healthy {
+				return nil
+			}
+			if serving && !healthyBefore {
+				h.note("  ! Health check failed, as it did before this release: %s", detail)
+				return nil
+			}
+			return fmt.Errorf("health check failed: %s", detail)
+		})
 	}
-	if err := timed("health check", func() error { return h.deploymentHealth(a) }); err != nil {
-		return err
-	}
-	if frontend {
-		if err := timed("brotli", func() error { return h.compressAssets(a, plan.Environment) }); err != nil {
-			return fmt.Errorf("the app is serving, but compressing its assets failed: %w", err)
+	if err != nil {
+		if h.DryRun {
+			return err
 		}
+		// The previous code is known to have served; return to it.
+		h.note("  Returning to the previous release")
+		back := errors.Join(h.switchRelease(a, live), h.start(a, r, true))
+		if back != nil {
+			return errors.Join(err, fmt.Errorf("return to the previous release: %w", back))
+		}
+		switched = false
+		if paused {
+			return fmt.Errorf("%w\nRolled back: the previous release serves again; this release's migrations stay applied", err)
+		}
+		return fmt.Errorf("%w\nRolled back: the previous release serves again", err)
+	}
+	if err := h.finishRelease(a, env, b, commit, live, checkout); err != nil {
+		return fmt.Errorf("the new release serves, but finishing it failed: %w", err)
 	}
 	if err := h.finishRestore(a.Name); err != nil {
 		return err
@@ -476,6 +590,53 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		h.say("Deployment preview complete for %s; no commands executed or files changed", a.Name)
 	} else {
 		h.note("Deployed %s at %.12s in %s", a.Name, commit, formatSeconds(time.Since(started).Seconds()))
+	}
+	return nil
+}
+
+// finishRelease runs once a release serves: the old checkout goes, the
+// repository's branch records the released commit for backups and the next
+// deployment, and old releases beyond release.Keep are deleted.
+func (h Host) finishRelease(a config.App, env map[string]string, b *releaseBuild, commit, previous string, checkout bool) error {
+	if checkout {
+		if err := h.retireCheckout(a, env); err != nil {
+			return err
+		}
+		h.note("  ✓ %s now deploys in releases under %s", a.Name, filepath.Join(a.Directory, release.Directory))
+		h.forgetCompiledCode(a, h.path(a.Directory), h.path(filepath.Join(a.Directory, release.Directory)))
+	} else {
+		h.forgetCompiledCode(a, h.path(h.releaseDir(a, previous)), "")
+	}
+	if !h.DryRun {
+		if _, err := h.asUser(a, env, true, "git", "update-ref", "HEAD", commit); err != nil {
+			return err
+		}
+	}
+	return h.pruneReleases(a, b.id)
+}
+
+// serving reports whether the app's services are enabled, so visitors reach it.
+func (h Host) serving(a config.App) bool {
+	m, exists, err := h.loadManifest(a)
+	return err == nil && exists && m.Enabled
+}
+
+func (h Host) deploymentLogPath(app string, started time.Time) string {
+	return filepath.Join(h.Manager.StateDir, "deployments", app, started.Format("20060102T150405.000000000Z"))
+}
+
+// saveRecord stores a deployment's or rollback's result for the history view.
+func (h Host) saveRecord(a config.App, started time.Time, record deploymentRecord) error {
+	path := h.path(h.deploymentLogPath(a.Name, started))
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	data, _ := json.MarshalIndent(record, "", "  ")
+	if err := storage.AtomicWrite(path+".json", data); err != nil {
+		return fmt.Errorf("save deployment history: %w", err)
+	}
+	if err := h.pruneDeploymentHistory(a.Name); err != nil {
+		return fmt.Errorf("prune deployment history: %w", err)
 	}
 	return nil
 }
@@ -592,6 +753,86 @@ func (h Host) clearReleasedCache(a config.App, environment map[string]string) er
 	return nil
 }
 
+// serviceSettle is how long services run before the health check trusts
+// them: a worker that fails while booting is restarting by then.
+var serviceSettle = 5 * time.Second
+
+// checkHealth checks an app that started serving at started: its health
+// check URL or, without one, its own pages, and that its services still run.
+func (h Host) checkHealth(a config.App, started time.Time) (bool, string) {
+	if h.DryRun {
+		h.say("Would check %s's health and that its services keep running", a.Name)
+		return true, ""
+	}
+	if healthy, detail := h.probeHealth(a); !healthy {
+		return false, detail
+	}
+	time.Sleep(time.Until(started.Add(serviceSettle)))
+	m, _, err := h.loadManifest(a)
+	if err != nil {
+		return false, err.Error()
+	}
+	for _, unit := range m.Units {
+		if err := h.command("systemctl", "is-active", "--quiet", unit); err != nil {
+			return false, unit + " stopped running; see abr logs " + a.Name
+		}
+	}
+	return true, ""
+}
+
+// probeHealth requests the app's health check URL, which must answer 2xx.
+// Without one it requests the app's home page, after Laravel's /up health
+// route where the app has it. Any answer below 500, such as a redirect to a
+// login page, shows that the code runs; a server error or no answer does not.
+func (h Host) probeHealth(a config.App) (bool, string) {
+	get := h.healthGet
+	if get == nil {
+		get = func(a config.App, url string, follow bool) (int, error) {
+			client := healthClient(a)
+			if !follow {
+				client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			}
+			response, err := client.Get(url)
+			if err != nil {
+				return 0, err
+			}
+			response.Body.Close()
+			return response.StatusCode, nil
+		}
+	}
+	if a.HealthCheck != "" {
+		status, err := get(a, a.HealthCheck, true)
+		if err != nil {
+			return false, fmt.Sprintf("%s: %v", a.HealthCheck, err)
+		}
+		if status < 200 || status >= 300 {
+			return false, fmt.Sprintf("%s returned HTTP %d", a.HealthCheck, status)
+		}
+		return true, ""
+	}
+	paths := []string{"/"}
+	if a.Type == "laravel" {
+		paths = []string{"/up", "/"}
+	}
+	for i, path := range paths {
+		url := "https://" + a.Domain + path
+		status, err := get(a, url, false)
+		if err != nil {
+			return false, fmt.Sprintf("%s: %v", url, err)
+		}
+		if status == http.StatusNotFound && i < len(paths)-1 {
+			continue
+		}
+		if status >= 500 {
+			return false, fmt.Sprintf("%s returned HTTP %d", url, status)
+		}
+		return true, ""
+	}
+	return true, ""
+}
+
+// deploymentHealth checks a restored app's health check URL, if it has one.
+// Its domain may not point here yet, so its pages are not requested.
 func (h Host) deploymentHealth(a config.App) error {
 	if a.HealthCheck != "" {
 		if h.DryRun {
@@ -613,17 +854,19 @@ func (h Host) deploymentHealth(a config.App) error {
 // stepLabels names the deployment steps shown in the terminal. Other steps,
 // such as clearing caches, appear only in the log and history.
 var stepLabels = map[string]string{
-	"fetch":            "Fetched code",
-	"preflight":        "Checked before stopping",
-	"stop app":         "Stopped app",
-	"git merge":        "Updated code",
-	"npm ci":           "Installed Node packages",
-	"npm run build":    "Built frontend",
-	"composer install": "Installed Composer packages",
-	"artisan migrate":  "Ran migrations",
-	"artisan optimize": "Cached config, routes and views",
-	"start app":        "Started app",
-	"health check":     "Passed health check",
+	"fetch":                "Fetched code",
+	"preflight":            "Checked before stopping",
+	"npm ci":               "Installed Node packages",
+	"npm run build":        "Built frontend",
+	"composer install":     "Installed Composer packages",
+	"artisan migrate":      "Ran migrations",
+	"artisan optimize":     "Cached config, routes and views",
+	"create release":       "Created release",
+	"brotli":               "Compressed assets",
+	"pause for migrations": "Paused for migrations",
+	"switch release":       "Switched to new release",
+	"start app":            "Started app",
+	"health check":         "Passed health check",
 }
 
 type deployStep struct {
@@ -634,8 +877,11 @@ type deployStep struct {
 // deploymentRecord is one deployment's saved outcome, shown by abr logs --type history.
 type deploymentRecord struct {
 	App, Commit, Started, Finished, Error string
-	Success                               bool
-	Steps                                 []deployStep
+	// Release is the release built, or rolled back to when Rollback is set.
+	Release  string `json:",omitempty"`
+	Rollback bool   `json:",omitempty"`
+	Success  bool
+	Steps    []deployStep
 }
 
 // stepName shortens a command to what identifies the step, such as

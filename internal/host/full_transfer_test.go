@@ -64,17 +64,27 @@ func (r *fullRunner) Run(c Command) ([]byte, error) {
 					return walkErr
 				}
 				if entry.IsDir() {
-					if entry.Name() == ".git" || entry.Name() == "vendor" || entry.Name() == "node_modules" {
+					if entry.Name() == ".git" || entry.Name() == "vendor" || entry.Name() == "node_modules" || entry.Name() == "releases" {
 						return filepath.SkipDir
 					}
 					return nil
 				}
 				rel, err := filepath.Rel(c.Dir, name)
-				if err == nil {
+				if err == nil && rel != "current" {
 					names = append(names, filepath.ToSlash(rel))
 				}
 				return err
 			})
+			// Paths after -- limit the listing, as Git's pathspecs do.
+			if i := slices.Index(c.Args, "ls-tree") + slices.Index(c.Args[slices.Index(c.Args, "ls-tree"):], "--"); i > slices.Index(c.Args, "ls-tree") {
+				names = slices.DeleteFunc(names, func(name string) bool {
+					first, _, _ := strings.Cut(name, "/")
+					return !slices.Contains(c.Args[i+1:], first)
+				})
+				if len(names) == 0 {
+					return nil, nil
+				}
+			}
 			return []byte(strings.Join(names, "\x00") + "\x00"), err
 		}
 		if slices.Contains(c.Args, "remote") && slices.Contains(c.Args, "get-url") {
@@ -493,7 +503,12 @@ func TestRestoreApplicationOrderingCredentialsAndBuildFailures(t *testing.T) {
 				if err != nil || !bytes.Contains(user, []byte("abr-app")) {
 					t.Fatal("user ownership record not recreated", err)
 				}
-				saved, err := os.ReadFile(filepath.Join(h.AppsDir, "app/saved.txt"))
+				// A failed build leaves the restored checkout in place.
+				code, err := h.code(m.Config.Apps[0])
+				if err != nil || (code == m.Config.Apps[0].Directory) != failBuild {
+					t.Fatal("restore built a release only partly", code, err)
+				}
+				saved, err := os.ReadFile(filepath.Join(code, "saved.txt"))
 				if err != nil || string(saved) != "saved source fixture" {
 					t.Fatal("did not restore saved working source", err)
 				}
@@ -799,7 +814,7 @@ func TestRestoreAppsIntoSetUpServer(t *testing.T) {
 			t.Fatal("renamed app record missing", path, err)
 		}
 	}
-	plan, err := services.Render(renamed, r, h.TemplatesDir, h.Manager.StateDir)
+	plan, err := services.Render(renamed, r, h.TemplatesDir, h.Manager.StateDir, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -996,8 +1011,11 @@ func TestRestoreStartsEachAppBeforeTheNextAndContinuesPastFailures(t *testing.T)
 	apiRunning, apiDown := false, true
 	runner.onCommand = func(c Command) error {
 		if c.Name == "runuser" && strings.Contains(strings.Join(c.Args, " "), "npm run build") {
-			built = append(built, filepath.Base(c.Dir))
-			if filepath.Base(c.Dir) == "second" {
+			// Builds run in a release: apps/NAME/releases/ID.
+			rel, _ := filepath.Rel(h.AppsDir, c.Dir)
+			name, _, _ := strings.Cut(rel, string(filepath.Separator))
+			built = append(built, name)
+			if name == "second" {
 				manifest, _, err := h.loadManifest(app)
 				apiRunning = err == nil && manifest.Enabled
 				if apiDown {
@@ -1059,8 +1077,18 @@ func TestRestoreStartsEachAppBeforeTheNextAndContinuesPastFailures(t *testing.T)
 	if _, err := os.Stat(h.path(h.restorePendingPath("second"))); !os.IsNotExist(err) {
 		t.Fatal("deployed app still pending restore", err)
 	}
-	if err := h.Deploy([]string{"second"}, DeployOptions{NoPull: true}); err == nil || !strings.Contains(err.Error(), "working tree is dirty") {
-		t.Fatal("later deployment accepted uncommitted changes", err)
+	// The restored working change went into the first release, and the
+	// checkout it came from is gone: later releases are built from Git.
+	second, _, err := h.application("second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := h.code(second)
+	if err != nil || code == second.Directory {
+		t.Fatal("restored app does not serve a release", err)
+	}
+	if _, err := os.Stat(filepath.Join(second.Directory, "package.json")); !os.IsNotExist(err) {
+		t.Fatal("old checkout kept beside the release", err)
 	}
 }
 

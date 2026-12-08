@@ -23,7 +23,7 @@ SystemCallArchitectures=native
 # Long-running servers hold many sockets; systemd's 1024 soft limit is too low.
 LimitNOFILE=65536
 User={{.User}}
-WorkingDirectory={{unitPath .Directory}}
+WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}
 ExecStart={{unit .PHPBinary}} artisan octane:start --server=roadrunner --host=127.0.0.1 --port={{.OctaneHTTPPort}} --rpc-host=127.0.0.1 --rpc-port={{.RoadRunnerRPCPort}} --workers={{.OctaneWorkers}} --no-interaction
 Restart=always

@@ -13,6 +13,7 @@ import (
 
 	"abr/internal/config"
 	"abr/internal/ports"
+	"abr/internal/release"
 )
 
 const Marker = "# Managed by abr; edit the source template instead.\n"
@@ -32,7 +33,7 @@ type Plan struct {
 }
 
 type data struct {
-	Name, User, Directory, Type, WebDriver                                string
+	Name, User, Directory, Code, Type, WebDriver                          string
 	SiteDomains, Domain, ReverbDomain                                     string
 	Aliases                                                               []string
 	EmbedPaths                                                            []string
@@ -116,7 +117,11 @@ func siteData(a config.App) data {
 	return d
 }
 
-func Render(a config.App, r ports.Registry, templates, state string) (Plan, error) {
+// Render renders the app's managed files. Services run in Code: the current
+// release link once the app has released, otherwise the checkout at its root.
+// The link keeps every release's files identical, so a new release needs no
+// configuration change.
+func Render(a config.App, r ports.Registry, templates, state string, released bool) (Plan, error) {
 	if err := a.Validate(); err != nil {
 		return Plan{}, err
 	}
@@ -129,16 +134,20 @@ func Render(a config.App, r ports.Registry, templates, state string) (Plan, erro
 			p.Environment["OCTANE_HTTPS"] = "true"
 		}
 	}
-	d := data{Name: a.Name, User: a.User, Directory: a.Directory, Type: a.Type, WebDriver: a.Web.Driver,
+	code := a.Directory
+	if released {
+		code = filepath.Join(a.Directory, release.Current)
+	}
+	d := data{Name: a.Name, User: a.User, Directory: a.Directory, Code: code, Type: a.Type, WebDriver: a.Web.Driver,
 		Domain: a.Domain, ReverbDomain: a.Reverb.Domain, SiteDomains: strings.Join(append([]string{a.Domain}, a.Domains...), ", "), Aliases: a.Aliases,
 		PHPBinary: "/usr/bin/php" + PHPVersion, NodeBinary: "/usr/bin/node", OctaneWorkers: a.Web.Workers, QueueWorkers: a.Queue.Workers,
 		ManagedEnvironmentFile: filepath.Join(state, "env", a.Name+".env"), FPMSocket: PoolSocket(a),
 	}
 	d.EmbedPaths = a.Embedding.Paths
 	d.FrameAncestors = a.Embedding.FrameAncestors()
-	d.AssetRoot, d.AssetPath = filepath.Join(a.Directory, "public"), "/build/assets"
+	d.AssetRoot, d.AssetPath = filepath.Join(code, "public"), "/build/assets"
 	if a.Type == "nuxt" {
-		d.AssetRoot, d.AssetPath = filepath.Join(a.Directory, ".output/public"), "/_nuxt"
+		d.AssetRoot, d.AssetPath = filepath.Join(code, ".output/public"), "/_nuxt"
 	}
 	httpDomains := []string{}
 	for _, domain := range append([]string{a.Domain}, a.Domains...) {

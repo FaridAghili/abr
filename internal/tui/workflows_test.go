@@ -372,7 +372,7 @@ func TestAppEnvironmentEditorDeploysOnlyChangedContents(t *testing.T) {
 				if !strings.Contains(viewText(m), "Edit .env") {
 					t.Fatal("app environment action missing")
 				}
-				for range 5 {
+				for range 6 {
 					press(m, tea.KeyDown)
 				}
 				if cmd := m.next(); cmd == nil || editorCalls != 1 || !m.busy || len(commands) != 0 {
@@ -440,5 +440,28 @@ func TestAppEnvironmentEditorUnavailableStopsWorkflow(t *testing.T) {
 				t.Fatal("unavailable editor did not stop with an error")
 			}
 		})
+	}
+}
+
+func TestRollbackChoosesAKeptRelease(t *testing.T) {
+	o := testOptions(t)
+	o.ReleaseChoices = func(name string) (string, []string, error) {
+		return "20261208T100000Z-bbbbbbbbbbbb", []string{"20261207T100000Z-aaaaaaaaaaaa"}, nil
+	}
+	m := newModel(o)
+	m.width, m.height = 100, 40
+	m.rollbackForm(config.App{Name: "example", Type: "laravel"})
+	if !strings.Contains(viewText(m), "commit aaaaaaaaaaaa") {
+		t.Fatal("kept release not offered")
+	}
+	m.next()
+	if got := strings.Join(m.current.args, " "); got != "rollback example --release 20261207T100000Z-aaaaaaaaaaaa" || m.approved {
+		t.Fatalf("rollback not reviewed before running: %q", got)
+	}
+	o.ReleaseChoices = func(string) (string, []string, error) { return "", nil, nil }
+	m = newModel(o)
+	m.rollbackForm(config.App{Name: "example", Type: "laravel"})
+	if !strings.Contains(m.notice, "no releases yet") {
+		t.Fatal("app without releases offered a rollback")
 	}
 }

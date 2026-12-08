@@ -517,7 +517,7 @@ sudo tee -a /srv/apps/fixture-php/routes/console.php >/dev/null <<'PHP'
 \Illuminate\Support\Facades\Artisan::command('abr:access-check {value}', function () {
     if (posix_geteuid() !== posix_getpwnam('abr-fixture-php')['uid'] ||
         posix_getegid() !== posix_getpwnam('abr-fixture-php')['gid'] ||
-        getcwd() !== '/srv/apps/fixture-php' || getenv('HOME') !== '/var/lib/abr-users/abr-fixture-php' ||
+        !preg_match('#^/srv/apps/fixture-php/releases/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$#', getcwd()) || getenv('HOME') !== '/var/lib/abr-users/abr-fixture-php' ||
         getenv('APP_ENV') !== 'production' || getenv('APP_DEBUG') !== 'false' ||
         !preg_match('/^NoNewPrivs:\s+1$/m', file_get_contents('/proc/self/status')) ||
         $this->argument('value') !== 'literal $(id) value' || $this->ask('Fixture input') !== 'stdin works') {
@@ -572,6 +572,17 @@ sudo grep -Fx "REDIS_CACHE_DB=$((fixture_redis_db + 1))" /srv/apps/fixture-php/.
 sudo grep -Fx 'REDIS_PREFIX=fixture-php-' /srv/apps/fixture-php/.env
 sudo test ! -f /srv/apps/fixture-php/vendor/autoload.php
 abr_ci deploy fixture-php --no-pull
+# The first deployment turns the checkout into a release: the repository stays
+# without a checkout, and .env and storage stay at the app root for every release.
+fixture_release=$(sudo readlink /srv/apps/fixture-php/current)
+[[ $fixture_release =~ ^releases/[0-9]{8}T[0-9]{6}Z-[0-9a-f]{12}$ ]]
+test "$(sudo readlink "/srv/apps/fixture-php/$fixture_release/.env")" = ../../.env
+test "$(sudo readlink "/srv/apps/fixture-php/$fixture_release/storage")" = ../../storage
+sudo test -f "/srv/apps/fixture-php/$fixture_release/vendor/autoload.php"
+sudo test ! -e /srv/apps/fixture-php/artisan
+sudo test ! -e /srv/apps/fixture-php/vendor
+test "$(sudo runuser -u abr-fixture-php -- git -C /srv/apps/fixture-php config --get core.bare)" = true
+sudo grep -F 'resolve_root_symlink' /etc/caddy/abr.d/abr-fixture-php.caddy
 printf 'stdin works\n' | abr_ci artisan fixture-php abr:access-check 'literal $(id) value'
 test "$(sudo stat -c '%U:%G' /srv/apps/fixture-php/storage/abr-access-check)" = abr-fixture-php:abr-fixture-php
 # The ownership probe is outside Laravel's ignored runtime directories. Remove
@@ -607,7 +618,7 @@ abr_ci status --group fixture-group
 abr_ci group delete fixture-group
 abr_ci list | grep -F fixture-php
 fixture_refused 'not defined' artisan fixture-php abr:missing-command
-test -z "$(sudo runuser -u abr-fixture-php -- git -C /srv/apps/fixture-php status --porcelain --untracked-files=all)"
+abr_ci releases fixture-php | grep -F serving
 sudo cp /srv/apps/fixture-php/.env "$abr_binary_directory/prepared-php.env"
 abr_ci env fixture-php
 sudo cmp /srv/apps/fixture-php/.env "$abr_binary_directory/prepared-php.env"
@@ -654,13 +665,13 @@ done
 
 # Failed preflight must leave the live app and its Git checkout untouched.
 sudo mv /srv/apps/fixture-php/.env "$abr_binary_directory/fixture-php.env"
-fixture_refused 'app services were not stopped' deploy fixture-php --no-pull
+fixture_refused 'the serving release was not changed' deploy fixture-php --no-pull
 sudo mv "$abr_binary_directory/fixture-php.env" /srv/apps/fixture-php/.env
 fixture_https fixture-php.localhost | grep -F 'Laravel fixture database=1'
 
 # Fetch an invalid incoming commit from a disposable local remote; no external
 # repository is contacted, and the deployed checkout must remain on its old SHA.
-sudo git -c safe.directory=/srv/apps/fixture-php clone --bare --no-hardlinks /srv/apps/fixture-php "$fixture_source/deploy-origin.git"
+sudo git -c safe.directory='*' clone --bare --no-hardlinks /srv/apps/fixture-php/.git "$fixture_source/deploy-origin.git"
 sudo git clone "$fixture_source/deploy-origin.git" "$fixture_source/deploy-edit"
 sudo git -C "$fixture_source/deploy-edit" config user.name 'Abr fixture'
 sudo git -C "$fixture_source/deploy-edit" config user.email 'fixture@example.invalid'
@@ -685,6 +696,52 @@ abr_ci deploy fixture-php
 test "$preflight_head" != "$(sudo runuser -u abr-fixture-php -- git -C /srv/apps/fixture-php rev-parse HEAD)"
 fixture_https fixture-php.localhost | grep -F 'Laravel fixture database=1'
 
+# Without pending migrations a deployment never interrupts visitors: every
+# request during it is answered by the old or the new release.
+rm -f "$fixture_source/zero-downtime.stop"
+(
+  while [[ ! -e $fixture_source/zero-downtime.stop ]]; do
+    curl --silent --insecure --max-time 15 --resolve fixture-php.localhost:443:127.0.0.1 \
+      -o /dev/null --write-out '%{http_code}\n' https://fixture-php.localhost/ || echo failed
+  done > "$fixture_source/zero-downtime.log"
+) &
+zero_downtime_pid=$!
+abr_ci deploy fixture-php --no-pull
+touch "$fixture_source/zero-downtime.stop"
+wait "$zero_downtime_pid"
+test -s "$fixture_source/zero-downtime.log"
+if grep -vx 200 "$fixture_source/zero-downtime.log"; then
+  echo 'Deployment interrupted visitors' >&2; exit 1
+fi
+zero_downtime_record=$(sudo find /var/lib/abr-ci/deployments/fixture-php -name '*.json' | sort | tail -n 1)
+sudo grep -F '"Success": true' "$zero_downtime_record"
+if sudo grep -F '"pause for migrations"' "$zero_downtime_record"; then
+  echo 'Deployment without pending migrations showed the maintenance page' >&2; exit 1
+fi
+
+# A release that fails its health check after the switch is rolled back.
+healthy_release=$(sudo readlink /srv/apps/fixture-php/current)
+sudo sed -i "/define('LARAVEL_START'/a if ((\$_SERVER['REQUEST_URI'] ?? '') === '/up') { http_response_code(500); exit; }" "$fixture_source/deploy-edit/public/index.php"
+sudo git -C "$fixture_source/deploy-edit" commit --no-gpg-sign -am 'Unhealthy release'
+sudo git -c safe.directory="$fixture_source/deploy-origin.git" -C "$fixture_source/deploy-edit" push origin main
+sudo chown -R abr-fixture-php:abr-fixture-php "$fixture_source/deploy-origin.git"
+fixture_refused 'Rolled back' deploy fixture-php
+test "$(sudo readlink /srv/apps/fixture-php/current)" = "$healthy_release"
+fixture_https fixture-php.localhost | grep -F 'Laravel fixture database=1'
+sudo git -C "$fixture_source/deploy-edit" revert --no-edit HEAD
+sudo git -c safe.directory="$fixture_source/deploy-origin.git" -C "$fixture_source/deploy-edit" push origin main
+sudo chown -R abr-fixture-php:abr-fixture-php "$fixture_source/deploy-origin.git"
+abr_ci deploy fixture-php
+newest_release=$(sudo readlink /srv/apps/fixture-php/current)
+test "$newest_release" != "$healthy_release"
+# Rollback serves the previous release again, and back to the newest by name.
+abr_ci rollback fixture-php
+test "$(sudo readlink /srv/apps/fixture-php/current)" = "$healthy_release"
+fixture_https fixture-php.localhost | grep -F 'Laravel fixture database=1'
+abr_ci rollback fixture-php --release "${newest_release#releases/}"
+test "$(sudo readlink /srv/apps/fixture-php/current)" = "$newest_release"
+test "$(sudo find /srv/apps/fixture-php/releases -mindepth 1 -maxdepth 1 -type d | wc -l)" -le 3
+
 # Saving settings keeps old services live. Deployment applies new routing and
 # reconciles worker units and optional components, retaining port reservations.
 sudo cp /var/lib/abr-ci/ports.json "$fixture_source/edit-ports-before.json"
@@ -704,8 +761,8 @@ if sudo systemctl is-active --quiet abr-fixture-php-queue@2.service; then
   echo 'Disabled queue worker remained active' >&2; exit 1
 fi
 for private_uri in /.env /.env.production /.git/config; do
-  sudo mkdir -p "/srv/apps/fixture-php/public$(dirname "$private_uri")"
-  printf 'private fixture data' | sudo tee "/srv/apps/fixture-php/public$private_uri" >/dev/null
+  sudo mkdir -p "/srv/apps/fixture-php/current/public$(dirname "$private_uri")"
+  printf 'private fixture data' | sudo tee "/srv/apps/fixture-php/current/public$private_uri" >/dev/null
   private_status=$(curl --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 \
     --write-out '%{http_code}' -D "$fixture_source/private-headers" --output "$fixture_source/private-response" "https://fixture-php.localhost$private_uri")
   test "$private_status" = 404
@@ -713,9 +770,9 @@ for private_uri in /.env /.env.production /.git/config; do
   if grep -F 'private fixture data' "$fixture_source/private-response"; then
     echo 'Private static file was exposed' >&2; exit 1
   fi
-  sudo rm "/srv/apps/fixture-php/public$private_uri"
+  sudo rm "/srv/apps/fixture-php/current/public$private_uri"
 done
-sudo rmdir /srv/apps/fixture-php/public/.git
+sudo rmdir /srv/apps/fixture-php/current/public/.git
 fixture_redirect www.fixture-php.localhost fixture-php.localhost
 for serving_domain in fixture-php.localhost extra.fixture-php.localhost; do
   fixture_redirect "$serving_domain" "$serving_domain" http
@@ -757,7 +814,7 @@ test "$php_missing_status" = 404
 fixture_security_headers "$fixture_source/php-missing-headers"
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"opcache":"1"'
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"unprivileged":true,"no_new_privs":true'
-fixture_static_cache fixture-php.localhost /srv/apps/fixture-php/public abr-fixture-php
+fixture_static_cache fixture-php.localhost /srv/apps/fixture-php/current/public abr-fixture-php
 sudo runuser -u abr-fixture-php -- sh -c 'printf "public upload fixture" > /srv/apps/fixture-php/storage/app/public/abr-upload.png'
 curl --fail --silent --show-error --insecure --resolve fixture-php.localhost:443:127.0.0.1 \
   -D "$fixture_source/upload-headers" https://fixture-php.localhost/storage/abr-upload.png -o "$fixture_source/upload-body"
@@ -765,9 +822,9 @@ tr -d '\r' < "$fixture_source/upload-headers" | grep -Fix 'Cache-Control: public
 test "$(cat "$fixture_source/upload-body")" = 'public upload fixture'
 sudo runuser -u abr-fixture-php -- rm /srv/apps/fixture-php/storage/app/public/abr-upload.png
 # A generated hashed asset is served with Brotli and immutable caching.
-asset_path=$(sudo find /srv/apps/fixture-php/public/build/assets -name 'app-*.css' -print -quit)
+asset_path=$(sudo find /srv/apps/fixture-php/current/public/build/assets/ -name 'app-*.css' -print -quit)
 sudo test -f "$asset_path.br"
-asset_uri=${asset_path#/srv/apps/fixture-php/public}
+asset_uri=${asset_path#/srv/apps/fixture-php/current/public}
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 \
   -H 'Accept-Encoding: br' --dump-header "$fixture_source/asset-headers" \
   "https://fixture-php.localhost$asset_uri" -o "$fixture_source/asset.br"
@@ -776,8 +833,8 @@ grep -Fi 'Cache-Control: public, max-age=31536000, immutable' "$fixture_source/a
 fixture_security_headers "$fixture_source/asset-headers"
 brotli --decompress --stdout "$fixture_source/asset.br" | sudo cmp - "$asset_path"
 # An existing hashed file can still fail to serve; never cache that error.
-sudo touch /srv/apps/fixture-php/public/build/assets/denied-AbCd1234.css
-sudo chmod 000 /srv/apps/fixture-php/public/build/assets/denied-AbCd1234.css
+sudo touch /srv/apps/fixture-php/current/public/build/assets/denied-AbCd1234.css
+sudo chmod 000 /srv/apps/fixture-php/current/public/build/assets/denied-AbCd1234.css
 asset_error_status=$(curl --silent --show-error --insecure --resolve fixture-php.localhost:443:127.0.0.1 \
   -D "$fixture_source/asset-error-headers" -o /dev/null --write-out '%{http_code}' \
   https://fixture-php.localhost/build/assets/denied-AbCd1234.css)
@@ -789,9 +846,9 @@ fixture_security_headers "$fixture_source/asset-error-headers"
 if grep -Ei '^cache-control:.*(immutable|max-age=31536000)' "$fixture_source/asset-error-headers"; then
   echo 'Asset error received immutable caching' >&2; exit 1
 fi
-sudo rm /srv/apps/fixture-php/public/build/assets/denied-AbCd1234.css
+sudo rm /srv/apps/fixture-php/current/public/build/assets/denied-AbCd1234.css
 # A stable filename can change on the next deploy and must not be immutable.
-printf 'body { color: black; }\n' | sudo tee /srv/apps/fixture-php/public/build/assets/plain.css >/dev/null
+printf 'body { color: black; }\n' | sudo tee /srv/apps/fixture-php/current/public/build/assets/plain.css >/dev/null
 curl --fail --silent --show-error --insecure --resolve fixture-php.localhost:443:127.0.0.1 \
   -D "$fixture_source/plain-headers" https://fixture-php.localhost/build/assets/plain.css -o /dev/null
 fixture_security_headers "$fixture_source/plain-headers"
@@ -840,7 +897,7 @@ sudo grep -Fx 'APP_DEBUG=false' /srv/apps/fixture-octane/.env
 abr_ci deploy fixture-octane --no-pull
 fixture_https www.fixture-octane.localhost -D "$fixture_source/octane-headers" | grep -F 'Laravel fixture database=1'
 fixture_security_headers "$fixture_source/octane-headers"
-fixture_static_cache www.fixture-octane.localhost /srv/apps/fixture-octane/public abr-fixture-octane
+fixture_static_cache www.fixture-octane.localhost /srv/apps/fixture-octane/current/public abr-fixture-octane
 fixture_redirect www.fixture-octane.localhost www.fixture-octane.localhost http
 fixture_redirect fixture-octane.localhost www.fixture-octane.localhost
 fixture_reverb_up() {
@@ -963,11 +1020,11 @@ for rendering in true false; do
   fixture_redirect "$app_domain" "$app_domain" http
   fixture_https "$app_domain" -D "$fixture_source/nuxt-page-headers" -o "$fixture_source/$app.html"
   fixture_security_headers "$fixture_source/nuxt-page-headers"
-  fixture_static_cache "$app_domain" "$dir/.output/public" "abr-$app"
+  fixture_static_cache "$app_domain" "$dir/current/.output/public" "abr-$app"
   if [[ $rendering == true ]]; then grep -Fq 'Abr Nuxt fixture' "$fixture_source/$app.html"; else grep -Fq '__nuxt' "$fixture_source/$app.html"; fi
-  nuxt_asset=$(sudo find "$dir/.output/public/_nuxt" -type f -name '*.js' -size +511c -print -quit)
+  nuxt_asset=$(sudo find "$dir/current/.output/public/_nuxt/" -type f -name '*.js' -size +511c -print -quit)
   sudo test -f "$nuxt_asset.br"
-  nuxt_uri=${nuxt_asset#"$dir/.output/public"}
+  nuxt_uri=${nuxt_asset#"$dir/current/.output/public"}
   curl --fail --silent --insecure --resolve "$app_domain:443:127.0.0.1" \
     -H 'Accept-Encoding: br' -D "$fixture_source/nuxt-headers" \
     "https://$app_domain$nuxt_uri" -o "$fixture_source/nuxt.br"

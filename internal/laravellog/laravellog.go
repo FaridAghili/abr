@@ -18,6 +18,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"abr/internal/release"
 )
 
 // Level is a Monolog (PSR-3) severity; higher is more severe.
@@ -290,9 +292,17 @@ func Parse(e Entry, directory string) Details {
 	return d
 }
 
+// relative makes a path under the app directory relative to its code. Code
+// in a release, releases/ID/app/..., becomes app/..., so one error groups as
+// one across releases.
 func relative(path, directory string) string {
 	if directory != "" && strings.HasPrefix(path, strings.TrimSuffix(directory, "/")+"/") {
-		return path[len(strings.TrimSuffix(directory, "/"))+1:]
+		path = path[len(strings.TrimSuffix(directory, "/"))+1:]
+		if rest, ok := strings.CutPrefix(path, release.Directory+"/"); ok {
+			if id, inside, ok := strings.Cut(rest, "/"); ok && release.ValidID(id) {
+				return inside
+			}
+		}
 	}
 	return path
 }

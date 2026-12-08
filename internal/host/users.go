@@ -340,7 +340,7 @@ func (h Host) Register(a config.App, imports map[string]int) (ports.Registry, er
 		if err != nil {
 			return err
 		}
-		if _, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir); err != nil {
+		if _, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir, false); err != nil {
 			return err
 		}
 		if err := h.project(a); err != nil {

@@ -99,7 +99,7 @@ func TestSearchBackspaceNoMatchesAndEscape(t *testing.T) {
 func TestSearchWorksInChoicesAndMultiSelectWithoutChangingTextInputs(t *testing.T) {
 	m := newModel(testOptions(t))
 	m.deployForm("example")
-	typeSearch(m, "current")
+	typeSearch(m, "deployed")
 	press(m, tea.KeyEnter)
 	m.next()
 	if !strings.Contains(strings.Join(m.current.args, " "), "--no-pull") || m.approved {

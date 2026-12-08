@@ -78,7 +78,7 @@ func TestPurgeDeletesOnlySelectedAppAndRecordedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	plan, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir)
+	plan, err := services.Render(a, registry, h.TemplatesDir, h.Manager.StateDir, false)
 	if err != nil {
 		t.Fatal(err)
 	}

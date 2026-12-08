@@ -37,7 +37,12 @@ func (h Host) PrepareEnv(name string) error {
 			h.say("Would copy .env.example to .env if absent for %s when the example exists, preserve existing settings and fill managed MySQL values when enabled, a Laravel app's own Redis databases and its Reverb values when enabled; skip preparation if no example exists", name)
 			return nil
 		}
-		exists, err := project.HasEnvExample(h.path(a.Directory))
+		// .env is shared at the app root; .env.example comes with the code.
+		code, err := h.code(a)
+		if err != nil {
+			return err
+		}
+		exists, err := project.HasEnvExample(h.path(code))
 		if err != nil {
 			return err
 		}
@@ -52,7 +57,7 @@ func (h Host) PrepareEnv(name string) error {
 		data, err := readProjectEnv(path)
 		fresh := os.IsNotExist(err)
 		if fresh {
-			data, err = readProjectEnv(h.path(filepath.Join(a.Directory, ".env.example")))
+			data, err = readProjectEnv(h.path(filepath.Join(code, ".env.example")))
 		}
 		if err != nil {
 			return fmt.Errorf("read .env or .env.example: %w", err)

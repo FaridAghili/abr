@@ -309,12 +309,17 @@ func (h Host) applyRedisAccess() error {
 			}
 			continue
 		}
-		if _, err := os.Stat(h.path(filepath.Join(a.Directory, "vendor/autoload.php"))); err != nil {
+		code, err := h.inCode(a)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", a.Name, err))
+			continue
+		}
+		if _, err := os.Stat(h.path(filepath.Join(code.Directory, "vendor/autoload.php"))); err != nil {
 			continue
 		}
 		// Cache with the same environment as deployments and the services, so
 		// production settings apply and dev-only providers stay unloaded.
-		plan, err := services.Render(a, r, h.TemplatesDir, h.Manager.StateDir)
+		plan, err := h.render(a, r)
 		if err != nil {
 			failures = append(failures, fmt.Errorf("%s: %w", a.Name, err))
 			continue
@@ -323,12 +328,12 @@ func (h Host) applyRedisAccess() error {
 		// command, so a stale cache without the Redis login, which Redis now
 		// requires, fails every command for an app that reads its cache while
 		// booting. Remove it first; without a cache the app reads .env.
-		if _, err := h.asUser(a, nil, true, "rm", "-f", "--", "bootstrap/cache/config.php"); err != nil {
+		if _, err := h.asUser(code, nil, true, "rm", "-f", "--", "bootstrap/cache/config.php"); err != nil {
 			failures = append(failures, fmt.Errorf("%s: remove the stale cached configuration: %w", a.Name, err))
 			continue
 		}
 		php := "/usr/bin/php" + services.PHPVersion
-		if _, err := h.asUser(a, plan.Environment, true, php, "artisan", "config:cache", "--no-interaction"); err != nil {
+		if _, err := h.asUser(code, plan.Environment, true, php, "artisan", "config:cache", "--no-interaction"); err != nil {
 			failures = append(failures, fmt.Errorf("%s: refresh cached configuration failed (see abr artisan %s config:cache); running without a configuration cache", a.Name, a.Name))
 		}
 		if len(m.Units) > 0 {

@@ -109,10 +109,14 @@ Commands:
                    --since 7d|24h|deploy --level error|warning|... --grep TEXT --json
   logs clear APP... | --all --yes
                    Clear file logs (--type all|application|deployment; default all)
-  deploy APP...    Pull, install dependencies, build, migrate, enable
+  deploy APP...    Pull and build a new release while the current one serves, migrate,
+                   switch to it, and roll back if it fails its health check
   deploy --all     Deploy sequentially
   deploy --group NAME [--no-pull]
                    Deploy a group's apps in its order; stops at the first failure
+  releases APP     List the app's releases and which one serves
+  rollback APP [--release ID]
+                   Serve the previous (or the named) release again; the database is unchanged
   group list       Show groups and their apps in deploy order
   group create NAME APP...  Group related apps; APP order is the deploy order
   group apps NAME APP...    Replace a group's apps and their order
@@ -184,7 +188,7 @@ func run(args []string, out, stderr io.Writer) error {
 		command, args = "backup "+args[0], args[1:]
 	}
 	switch command {
-	case "backup", "backup configure", "backup test", "backup host-key", "backup trust", "backup status", "backup schedule", "restore", "tui", "version", "config validate", "config example", "list", "register", "edit", "ports", "doctor", "setup", "update", "git setup", "composer auth", "clone", "env", "database", "database backup", "database import", "enable", "disable", "remove", "status", "disk", "stats", "restart", "logs", "logs clear", "errors", "deploy", "artisan", "shell", "group list", "group create", "group apps", "group rename", "group delete", "group assign":
+	case "backup", "backup configure", "backup test", "backup host-key", "backup trust", "backup status", "backup schedule", "restore", "tui", "version", "config validate", "config example", "list", "register", "edit", "ports", "doctor", "setup", "update", "git setup", "composer auth", "clone", "env", "database", "database backup", "database import", "enable", "disable", "remove", "status", "disk", "stats", "restart", "logs", "logs clear", "errors", "deploy", "releases", "rollback", "artisan", "shell", "group list", "group create", "group apps", "group rename", "group delete", "group assign":
 	default:
 		return fmt.Errorf("unknown command %q; use abr help", command)
 	}
@@ -197,6 +201,7 @@ func run(args []string, out, stderr io.Writer) error {
 	var imports portFlags
 	var setup host.SetupOptions
 	var deploy host.DeployOptions
+	var rollbackTo string
 	var gitKey, backupDirectory, fullBackupOutput string
 	var hostFingerprint string
 	var restore host.RestoreOptions
@@ -338,9 +343,11 @@ func run(args []string, out, stderr io.Writer) error {
 		fs.BoolVar(&clearLogs.All, "all", false, "clear file logs for all registered apps")
 		fs.BoolVar(&clearLogs.Yes, "yes", false, "confirm permanent loss of selected log contents")
 		fs.StringVar(&clearLogs.Type, "type", "all", "file logs to clear: all, application or deployment")
+	case "rollback":
+		fs.StringVar(&rollbackTo, "release", "", "release to serve (default: the one before the serving release)")
 	case "deploy":
 		fs.BoolVar(&deploy.All, "all", false, "deploy all apps sequentially")
-		fs.BoolVar(&deploy.NoPull, "no-pull", false, "deploy current checkout without git pull")
+		fs.BoolVar(&deploy.NoPull, "no-pull", false, "rebuild the deployed commit without git pull")
 		fs.StringVar(&deploy.Group, "group", "", "deploy this group's apps in order; stop at the first failure")
 	case "restart", "status":
 		fs.StringVar(&group, "group", "", "act on every app in this group, in order")
@@ -434,7 +441,7 @@ func run(args []string, out, stderr io.Writer) error {
 		if (databaseAdmin && redisAdmin) || ((databaseAdmin || redisAdmin) && len(positional) != 0) || (!databaseAdmin && !redisAdmin && len(positional) != 1) {
 			return fmt.Errorf("use abr database APP [--show], abr database --admin [--show] or abr database --redis-admin [--show]")
 		}
-	case "enable", "disable", "remove", "edit", "env", "shell":
+	case "enable", "disable", "remove", "edit", "env", "shell", "releases", "rollback":
 		if len(positional) != 1 {
 			return fmt.Errorf("use abr %s APP", command)
 		}
@@ -603,7 +610,8 @@ func run(args []string, out, stderr io.Writer) error {
 			RunCommand: func(command []string, output io.Writer) error {
 				return run(append(append([]string(nil), base...), command...), output, output)
 			},
-			EnvEditor: editorHost.EnvEditor,
+			EnvEditor:      editorHost.EnvEditor,
+			ReleaseChoices: editorHost.ReleaseChoices,
 			ArtisanShell: func(name string) (*exec.Cmd, error) {
 				return editorHost.LaravelProcess(name, nil, true)
 			},
@@ -764,6 +772,10 @@ func run(args []string, out, stderr io.Writer) error {
 		return h.Remove(positional[0])
 	case "deploy":
 		return h.Deploy(positional, deploy)
+	case "releases":
+		return h.Releases(positional[0])
+	case "rollback":
+		return h.Rollback(positional[0], rollbackTo)
 	case "logs clear":
 		return h.ClearLogs(positional, clearLogs)
 	case "errors":

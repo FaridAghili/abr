@@ -90,12 +90,38 @@ shows the TablePlus connection (user blank, password shown) over SSH. The
 server password is in `/var/lib/abr/redis-admin.json`; for `redis-cli`, run
 `export REDISCLI_AUTH=$(sudo sed -n 's/.*"password": *"\([a-f0-9]*\)".*/\1/p' /var/lib/abr/redis-admin.json)`.
 Removing an app keeps its Redis databases reserved; `--purge` empties them.
-While an app is stopped, during a deployment or after `abr disable`, its domains
-answer 503 with a maintenance page and keep their certificates. Nuxt apps fetch
-code and install Node packages before stopping; Laravel apps stop first, so a
-build never serves half-updated PHP. Deployments run Laravel migrations; failed
-changes are not automatically rolled back, and the maintenance page stays up
-until the next successful deployment. A connection to GitHub that stalls is
+While an app is stopped or after `abr disable`, its domains answer 503 with a
+maintenance page and keep their certificates.
+
+Each deployment builds a new release in `/srv/apps/NAME/releases/ID` while the
+current one keeps serving, then switches the `current` link to it. `.env` and
+Laravel's `storage/` stay at `/srv/apps/NAME` and every release shares them;
+the Git repository stays in `/srv/apps/NAME/.git`, with no files checked out
+beside it. Composer and Node packages are copied from the serving release, so
+unchanged dependencies install quickly. Visitors see the maintenance page only
+while pending Laravel migrations run; without pending migrations a deployment
+answers every request. Services restart on the new release, and Caddy holds
+requests for up to 30 seconds while an Octane or Nuxt server starts.
+
+After the switch, abr checks that the app's services stay up and that it
+answers: at the health check URL when one is set (it must answer 2xx), or else
+at `/up` (or `/` when `/up` does not exist) for Laravel and `/` for Nuxt, where
+any answer below 500 passes. When a migration fails or the new release fails
+that check, the previous release serves again and the deployment fails with
+**Rolled back**; migrations that already ran stay applied. A check that also
+failed before the deployment only prints a warning. The newest 3 releases are
+kept. `sudo abr rollback api` serves the previous release again (`--release ID`
+picks one from `sudo abr releases api`, or **Roll back** in the app's menu); it
+does not change the database. A deployment refuses uncommitted edits in the
+serving release, since the new release is built from Git.
+
+The first deployment of an app turns its checkout at `/srv/apps/NAME` into its
+first release, so apps set up before releases need nothing else:
+`sudo abr deploy --all --no-pull` converts every app without pulling new code.
+It refuses when the checkout has uncommitted changes or files that are not in
+Git and that the build does not produce again, such as uploads in `public/`:
+move files the app writes into `storage/`, commit the others or delete them,
+and the app keeps serving meanwhile. A connection to GitHub that stalls is
 ended after about a minute, and a failed fetch is retried twice before the
 deployment gives up; the app keeps serving meanwhile. Laravel builds the frontend before Composer by
 default (`--build-order composer-first` reverses it); while `vendor` is missing,
@@ -123,6 +149,7 @@ and open. It reads the newest 64 MB of logs per app.
 | --- | --- |
 | Open the menu | `sudo abr` |
 | Deploy latest code | `sudo abr deploy api` |
+| Serve the previous release again | `sudo abr rollback api` (`sudo abr releases api` lists them) |
 | Check services | `sudo abr status api` |
 | Read logs | `sudo abr logs api` |
 | Follow logs | `sudo abr logs api --follow` |

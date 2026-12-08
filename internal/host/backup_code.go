@@ -13,6 +13,7 @@ import (
 
 	"abr/internal/backup"
 	"abr/internal/config"
+	"abr/internal/release"
 )
 
 type backupCodeRunner struct {
@@ -30,7 +31,11 @@ func (r backupCodeRunner) Run(c Command) ([]byte, error) {
 // A self-contained bundle retains the deployed branch and its lockfiles. It is
 // parsed by the unprivileged clone account on restore, never by root.
 func (h Host) captureBackupCode(a config.App, record backup.App, stage string) error {
-	if _, err := os.Lstat(h.path(filepath.Join(a.Directory, ".gitmodules"))); err == nil {
+	code, err := h.code(a)
+	if err != nil {
+		return err
+	}
+	if _, err := os.Lstat(h.path(filepath.Join(code, ".gitmodules"))); err == nil {
 		return fmt.Errorf("%s uses Git submodules; a standalone backup requires their source in the project repository", a.Name)
 	} else if !os.IsNotExist(err) {
 		return err
@@ -55,7 +60,7 @@ func (h Host) captureBackupCode(a config.App, record backup.App, stage string) e
 	if err := f.Sync(); err != nil {
 		return err
 	}
-	if err := h.captureWorkingSource(a, directory); err != nil {
+	if err := h.captureWorkingSource(a, code, directory); err != nil {
 		return err
 	}
 	current, err := h.asUser(a, nil, true, "git", "rev-parse", "--verify", "HEAD")
@@ -94,18 +99,32 @@ func excludedSourcePath(name string, laravel bool) bool {
 	return false
 }
 
-// Preserve working files, including ignored local configuration such as .npmrc.
-// Omit known dependency/build/cache trees; app storage and .env are separate.
-func (h Host) captureWorkingSource(a config.App, destination string) error {
+// Preserve the served code's working files, including ignored local
+// configuration such as .npmrc. Omit known dependency/build/cache trees; app
+// storage and .env are separate. A release links its shared paths to the app
+// root, which the backup saves on its own, so those links are skipped.
+func (h Host) captureWorkingSource(a config.App, code, destination string) error {
 	data, err := h.asUser(a, nil, true, "git", "ls-tree", "-r", "-z", "--name-only", "HEAD")
 	if err != nil {
 		return err
 	}
-	root, err := os.OpenRoot(h.path(a.Directory))
+	root, err := os.OpenRoot(h.path(code))
 	if err != nil {
 		return err
 	}
 	defer root.Close()
+	shared := map[string]bool{}
+	if code != a.Directory {
+		for _, name := range release.Shared(a.Type == "laravel") {
+			if info, err := root.Lstat(name); err == nil && info.Mode()&os.ModeSymlink != 0 {
+				shared[name] = true
+			}
+		}
+	}
+	isShared := func(name string) bool {
+		first, _, _ := strings.Cut(name, "/")
+		return shared[first]
+	}
 	var deleted []string
 	seen := map[string]bool{}
 	for _, name := range strings.Split(string(data), "\x00") {
@@ -113,7 +132,7 @@ func (h Host) captureWorkingSource(a config.App, destination string) error {
 			continue
 		}
 		seen[name] = true
-		if excludedSourcePath(name, a.Type == "laravel") {
+		if excludedSourcePath(name, a.Type == "laravel") || isShared(name) {
 			continue
 		}
 		if !validSourcePath(name) {
@@ -140,7 +159,7 @@ func (h Host) captureWorkingSource(a config.App, destination string) error {
 		if name == "." {
 			return nil
 		}
-		if excludedSourcePath(name, a.Type == "laravel") {
+		if excludedSourcePath(name, a.Type == "laravel") || isShared(name) {
 			if entry.IsDir() {
 				return fs.SkipDir
 			}

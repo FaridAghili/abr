@@ -156,3 +156,12 @@ func TestSinceAndLevels(t *testing.T) {
 		t.Fatal("level")
 	}
 }
+
+func TestErrorsGroupAcrossReleases(t *testing.T) {
+	first := strings.ReplaceAll(queryError("2026-12-04 10:00:00", "A-1"), "/srv/apps/shop/", "/srv/apps/shop/releases/20261204T090000Z-aaaaaaaaaaaa/")
+	second := strings.ReplaceAll(queryError("2026-12-04 11:00:00", "B-2"), "/srv/apps/shop/", "/srv/apps/shop/releases/20261204T103000Z-bbbbbbbbbbbb/")
+	groups := collect(t, first+second)
+	if len(groups) != 1 || groups[0].Count != 2 || groups[0].Location != "app/Services/Orders.php:41" {
+		t.Fatalf("%+v", groups)
+	}
+}

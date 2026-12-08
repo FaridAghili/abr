@@ -67,6 +67,7 @@ func TestEscReturnsToTheOpenedMenuItem(t *testing.T) {
 		t.Fatal("app not opened", m.title)
 	}
 	press(m, tea.KeyDown)
+	press(m, tea.KeyDown)
 	submit(m, tea.KeyEnter) // Service status runs and returns to the app menu.
 	for m.busy {
 		receive(t, m)

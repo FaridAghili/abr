@@ -21,6 +21,6 @@ LockPersonality=true
 SystemCallArchitectures=native
 Type=oneshot
 User={{.User}}
-WorkingDirectory={{unitPath .Directory}}
+WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}
 ExecStart={{unit .PHPBinary}} artisan schedule:run --no-interaction

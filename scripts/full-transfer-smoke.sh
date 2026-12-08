@@ -58,9 +58,9 @@ sudo cp /srv/apps/fixture-php/.env "$abr_binary_directory/full-env-before"
 sudo runuser -u abr-fixture-php -- /usr/bin/git -C /srv/apps/fixture-php rev-parse HEAD > "$abr_binary_directory/full-head-before"
 # Include working source and arbitrary storage, not only committed files and
 # public/private uploads. A local config ignored by Git must survive too.
-printf '%s\n' 'saved working source' | sudo runuser -u abr-fixture-php -- tee /srv/apps/fixture-php/public/full-saved.txt >/dev/null
+printf '%s\n' 'saved working source' | sudo runuser -u abr-fixture-php -- tee /srv/apps/fixture-php/current/public/full-saved.txt >/dev/null
 printf '%s\n' 'full-local.ini' | sudo runuser -u abr-fixture-php -- tee -a /srv/apps/fixture-php/.git/info/exclude >/dev/null
-printf '%s\n' 'saved local configuration' | sudo runuser -u abr-fixture-php -- tee /srv/apps/fixture-php/full-local.ini >/dev/null
+printf '%s\n' 'saved local configuration' | sudo runuser -u abr-fixture-php -- tee /srv/apps/fixture-php/current/full-local.ini >/dev/null
 sudo runuser -u abr-fixture-php -- mkdir -p /srv/apps/fixture-php/storage/app/custom
 printf '%s\n' 'saved custom storage' | sudo runuser -u abr-fixture-php -- tee /srv/apps/fixture-php/storage/app/custom/data.txt >/dev/null
 sudo cp /var/lib/abr-ci/databases/fixture-php.json "$abr_binary_directory/full-db-before"
@@ -77,8 +77,8 @@ printf '\n; Full backup edited template fixture\n' | sudo tee -a /etc/abr/templa
 # fixture-spa's build reads fixture-php's page, as a Nuxt build that prerenders
 # from a Laravel API does: restores must start fixture-php before building it.
 # The captured local change also makes its restored working tree dirty.
-printf '%s\n' 'curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/ | grep -Fq "Laravel fixture database=1"' | sudo runuser -u abr-fixture-spa -- tee /srv/apps/fixture-spa/abr-fixture-api.sh >/dev/null
-sudo runuser -u abr-fixture-spa -- node -e 'const fs=require("node:fs"); const p="/srv/apps/fixture-spa/package.json"; const c=JSON.parse(fs.readFileSync(p)); c.scripts.prebuild+=" && sh abr-fixture-api.sh"; fs.writeFileSync(p,JSON.stringify(c)+"\n");'
+printf '%s\n' 'curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/ | grep -Fq "Laravel fixture database=1"' | sudo runuser -u abr-fixture-spa -- tee /srv/apps/fixture-spa/current/abr-fixture-api.sh >/dev/null
+sudo runuser -u abr-fixture-spa -- node -e 'const fs=require("node:fs"); const p="/srv/apps/fixture-spa/current/package.json"; const c=JSON.parse(fs.readFileSync(p)); c.scripts.prebuild+=" && sh abr-fixture-api.sh"; fs.writeFileSync(p,JSON.stringify(c)+"\n");'
 # Disabled applications must remain disabled after a successful round trip.
 abr_ci disable fixture-spa
 source "$abr_smoke_script_directory/app-backup-smoke.sh"
@@ -157,10 +157,10 @@ sudo test ! -e /srv/apps/fixture-ssr/.env
 sudo grep -Fx 'saved public upload' /srv/apps/fixture-php/storage/app/public/full-public.txt
 sudo grep -Fx 'saved private upload' /srv/apps/fixture-php/storage/app/private/full-private.txt
 sudo grep -Fx 'saved custom storage' /srv/apps/fixture-php/storage/app/custom/data.txt
-sudo grep -Fx 'saved local configuration' /srv/apps/fixture-php/full-local.ini
+sudo grep -Fx 'saved local configuration' /srv/apps/fixture-php/current/full-local.ini
 sudo runuser -u abr-fixture-php -- /usr/bin/git -C /srv/apps/fixture-php rev-parse HEAD > "$abr_binary_directory/full-head-after"
 cmp "$abr_binary_directory/full-head-before" "$abr_binary_directory/full-head-after"
-sudo test ! -e /srv/apps/fixture-php/public/full-latest.txt
+sudo test ! -e /srv/apps/fixture-php/current/public/full-latest.txt
 sudo test "$(sudo stat -c '%U:%a' /srv/apps/fixture-php/.env)" = abr-fixture-php:600
 sudo test "$(sudo stat -c '%U' /srv/apps/fixture-php/storage/app/private/full-private.txt)" = abr-fixture-php
 fixture_denied nobody cat /srv/apps/fixture-php/storage/app/private/full-private.txt
@@ -186,11 +186,13 @@ abr_ci doctor
 # The saved-source assertions above deliberately retain uncommitted fixture
 # files. Remove only those files before later tests exercise normal deployment,
 # which requires a clean working tree even with --no-pull.
-sudo runuser -u abr-fixture-php -- rm /srv/apps/fixture-php/public/full-saved.txt /srv/apps/fixture-php/full-local.ini
-sudo runuser -u abr-fixture-spa -- rm /srv/apps/fixture-spa/abr-fixture-api.sh
-sudo runuser -u abr-fixture-spa -- /usr/bin/git -C /srv/apps/fixture-spa checkout -- package.json
+sudo runuser -u abr-fixture-php -- rm /srv/apps/fixture-php/current/public/full-saved.txt /srv/apps/fixture-php/current/full-local.ini
+sudo runuser -u abr-fixture-spa -- rm /srv/apps/fixture-spa/current/abr-fixture-api.sh
+sudo runuser -u abr-fixture-spa -- /usr/bin/git -C /srv/apps/fixture-spa/current checkout -- package.json
 for full_app in fixture-php fixture-spa; do
-  sudo runuser -u "abr-$full_app" -- /usr/bin/git -C "/srv/apps/$full_app" status --porcelain > "$abr_binary_directory/full-clean-after"
+  # Git sees the links to the shared .env and storage as changes.
+  sudo runuser -u "abr-$full_app" -- /usr/bin/git -C "/srv/apps/$full_app/current" status --porcelain |
+    { grep -Ev '^.. "?(storage|\.env)(/|"?$)' || true; } > "$abr_binary_directory/full-clean-after"
   if [[ -s $abr_binary_directory/full-clean-after ]]; then
     cat "$abr_binary_directory/full-clean-after" >&2
     echo "Restore fixture cleanup left a dirty $full_app working tree" >&2; exit 1

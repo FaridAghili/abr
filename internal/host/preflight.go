@@ -136,9 +136,13 @@ func (h Host) preflight(a config.App, env map[string]string, commit string, noPu
 		return err
 	}
 	defer os.RemoveAll(stage)
+	code, err := h.code(a)
+	if err != nil {
+		return err
+	}
 	read := func(name string, optional bool) ([]byte, error) {
 		if noPull {
-			data, err := readProjectFile(h.path(filepath.Join(a.Directory, name)), maxCommandOutput)
+			data, err := readProjectFile(h.path(filepath.Join(code, name)), maxCommandOutput)
 			if optional && os.IsNotExist(err) {
 				return nil, nil
 			}
@@ -284,7 +288,11 @@ func (h Host) checkRoadRunner(a config.App) error {
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0111 == 0 {
 		return fmt.Errorf("shared RoadRunner is missing or not executable; run abr setup before enabling Octane")
 	}
-	local := h.path(filepath.Join(a.Directory, "rr"))
+	code, err := h.code(a)
+	if err != nil {
+		return err
+	}
+	local := h.path(filepath.Join(code, "rr"))
 	if _, err := os.Lstat(local); err == nil {
 		resolved, err := filepath.EvalSymlinks(local)
 		shared, sharedErr := filepath.EvalSymlinks(h.path("/usr/local/bin/rr"))

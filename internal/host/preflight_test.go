@@ -125,7 +125,7 @@ func TestPreflightFailuresLeaveRunningAppAndCheckoutUntouched(t *testing.T) {
 	}
 }
 
-func TestPreflightChecksFetchedFilesAndMergesOnlyCheckedCommit(t *testing.T) {
+func TestPreflightChecksFetchedFilesAndReleasesOnlyCheckedCommit(t *testing.T) {
 	h, runner, _, a := fixture(t)
 	if _, err := h.Register(a, nil); err != nil {
 		t.Fatal(err)
@@ -145,16 +145,16 @@ func TestPreflightChecksFetchedFilesAndMergesOnlyCheckedCommit(t *testing.T) {
 				t.Fatal("preflight did not isolate fetched dependencies")
 			}
 		}
-		if cmd.Name == "runuser" && slices.Contains(cmd.Args, "merge") {
+		if cmd.Name == "runuser" && slices.Contains(cmd.Args, "worktree") {
 			merged = true
 			if cmd.Args[len(cmd.Args)-1] != sha {
-				t.Fatal("merged different commit")
+				t.Fatal("released a different commit")
 			}
-			return nil, fmt.Errorf("stop after checked merge")
+			return nil, fmt.Errorf("stop after checking out the checked commit")
 		}
 		return runner.Run(cmd)
 	}}
 	if err := h.Deploy([]string{a.Name}, DeployOptions{}); err == nil || !merged {
-		t.Fatalf("did not reach checked merge: %v", err)
+		t.Fatalf("did not reach the release checkout: %v", err)
 	}
 }

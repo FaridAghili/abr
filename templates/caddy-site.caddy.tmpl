@@ -139,15 +139,28 @@
             file {path}/index.php
         }
         rewrite @directoryScripts /index.php
-        php_fastcgi unix/{{.FPMSocket}}
+        php_fastcgi unix/{{.FPMSocket}} {
+            # Resolve the current release link once per request, so PHP runs
+            # one release's files throughout a request and a new release
+            # serves from the next request on, without reloading PHP-FPM.
+            resolve_root_symlink
+        }
         file_server {
             precompressed br zstd gzip
         }
 {{else}}
-        reverse_proxy 127.0.0.1:{{.OctaneHTTPPort}}
+        reverse_proxy 127.0.0.1:{{.OctaneHTTPPort}} {
+            # A new release restarts Octane; requests wait for it to listen
+            # again instead of failing with 502.
+            lb_try_duration 30s
+        }
 {{end}}
 {{else}}
-        reverse_proxy 127.0.0.1:{{.NuxtHTTPPort}}
+        reverse_proxy 127.0.0.1:{{.NuxtHTTPPort}} {
+            # A new release restarts Nuxt; requests wait for it to listen
+            # again instead of failing with 502.
+            lb_try_duration 30s
+        }
 {{end}}
     }
     handle_errors {
