@@ -267,7 +267,7 @@ func TestHealthCheckThatFailedBeforeDoesNotRollBack(t *testing.T) {
 	if live, _ := h.liveRelease(a); live == "" {
 		t.Fatal("release rolled back for a check that already failed")
 	}
-	if !strings.Contains(out.String(), "as it did before this release") {
+	if !strings.Contains(out.String(), "failed before this release too") {
 		t.Fatal(out.String())
 	}
 }
@@ -396,5 +396,47 @@ func TestEditedServingReleaseStopsTheDeploy(t *testing.T) {
 	}
 	if now, _ := h.liveRelease(a); now != live {
 		t.Fatalf("serving %s, want %s", now, live)
+	}
+}
+
+func TestUnhealthyFirstServingReleaseStays(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(map[bool]string{false: "default check", true: "health check URL"}[explicit], func(t *testing.T) {
+			t.Setenv("TMPDIR", "/tmp")
+			h, _, out, a := fixture(t)
+			a.HealthCheck = ""
+			if explicit {
+				a.HealthCheck = "https://" + a.Domain + "/health"
+			}
+			if _, err := h.Register(a, nil); err != nil {
+				t.Fatal(err)
+			}
+			socket := h.path(services.PoolSocket(a))
+			if err := os.MkdirAll(filepath.Dir(socket), 0755); err != nil {
+				t.Fatal(err)
+			}
+			listener, err := net.Listen("unix", socket)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { listener.Close() })
+			// The app never served, so there is nothing to return to.
+			h.healthGet = func(config.App, string, bool) (int, error) {
+				return http.StatusInternalServerError, nil
+			}
+			err = h.Deploy([]string{a.Name}, DeployOptions{NoPull: true})
+			if explicit && (err == nil || !strings.Contains(err.Error(), "stays in place") || strings.Contains(err.Error(), "Rolled back")) {
+				t.Fatalf("explicit health check failure: %v", err)
+			}
+			if !explicit && (err != nil || !strings.Contains(out.String(), "did not serve before")) {
+				t.Fatalf("default health check failure: %v\n%s", err, out)
+			}
+			if live, _ := h.liveRelease(a); live == "" {
+				t.Fatal("the new release does not serve")
+			}
+			if _, err := os.Stat(filepath.Join(a.Directory, "artisan")); !os.IsNotExist(err) {
+				t.Fatal("checkout kept beside the serving release", err)
+			}
+		})
 	}
 }

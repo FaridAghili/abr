@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -553,20 +554,32 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	}
 	if err == nil {
 		err = timed("health check", func() error {
-			healthy, detail := h.checkHealth(a, servicesStarted)
-			if healthy {
-				return nil
+			if healthy, detail := h.checkHealth(a, servicesStarted); !healthy {
+				return fmt.Errorf("health check failed: %s", detail)
 			}
-			if serving && !healthyBefore {
-				h.note("  ! Health check failed, as it did before this release: %s", detail)
-				return nil
-			}
-			return fmt.Errorf("health check failed: %s", detail)
+			return nil
 		})
+		switch {
+		case err == nil:
+		case serving && !healthyBefore:
+			h.note("  ! It failed before this release too, so the new release stays: %v", err)
+			err = nil
+		case !serving && a.HealthCheck == "":
+			// Its domain may not be ready yet, such as before its certificate.
+			h.note("  ! The app did not serve before, so the new release stays: %v", err)
+			err = nil
+		}
 	}
 	if err != nil {
 		if h.DryRun {
 			return err
+		}
+		if !serving {
+			// Nothing served before this release, so it stays in place.
+			if finishErr := h.finishRelease(a, env, b, commit, live, checkout); finishErr != nil {
+				err = errors.Join(err, finishErr)
+			}
+			return fmt.Errorf("%w\nThe app did not serve before this deployment, so this release stays in place", err)
 		}
 		// The previous code is known to have served; return to it.
 		h.note("  Returning to the previous release")
@@ -790,6 +803,10 @@ func (h Host) probeHealth(a config.App) (bool, string) {
 		get = func(a config.App, url string, follow bool) (int, error) {
 			client := healthClient(a)
 			if !follow {
+				// The app's own pages are always requested from this server's
+				// Caddy, so its certificate, which may not be issued yet, is not
+				// what the check is about.
+				client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 				client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 			}
 			response, err := client.Get(url)

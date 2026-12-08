@@ -109,7 +109,8 @@ at `/up` (or `/` when `/up` does not exist) for Laravel and `/` for Nuxt, where
 any answer below 500 passes. When a migration fails or the new release fails
 that check, the previous release serves again and the deployment fails with
 **Rolled back**; migrations that already ran stay applied. A check that also
-failed before the deployment only prints a warning. The newest 3 releases are
+failed before the deployment only prints a warning, and an app that did not
+serve before keeps its new release, since there is nothing to return to. The newest 3 releases are
 kept. `sudo abr rollback api` serves the previous release again (`--release ID`
 picks one from `sudo abr releases api`, or **Roll back** in the app's menu); it
 does not change the database. A deployment refuses uncommitted edits in the
