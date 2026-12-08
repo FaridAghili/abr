@@ -214,3 +214,40 @@ func TestRedisAccountCacheFailureKeepsRedisAndDropsStaleCache(t *testing.T) {
 		t.Fatalf("Redis restarted %d times", restarts)
 	}
 }
+
+// Redis package upgrades hand /etc/redis back to redis:redis 2770, so updating
+// an app's Redis account must adopt it again instead of failing.
+func TestRedisACLReadoptsDirectoryAfterPackageUpgrade(t *testing.T) {
+	h, r := setupFixture(t)
+	if err := h.write("/etc/redis/redis.conf", []byte("bind 127.0.0.1\n"), 0640); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.configureRedis(); err != nil {
+		t.Fatal(err)
+	}
+	dir := h.path("/etc/redis")
+	if err := os.Chmod(dir, 0770); err != nil {
+		t.Fatal(err)
+	}
+	adopted := false
+	r.fail = func(c Command) error {
+		if c.Name == "chown" && slices.Equal(c.Args, []string{"--no-dereference", "root:redis", "/etc/redis"}) {
+			adopted = true
+		}
+		if c.Name == "chmod" && slices.Equal(c.Args, []string{"0750", "/etc/redis"}) {
+			if !adopted {
+				t.Fatal("changed permissions before adopting the directory")
+			}
+			// The fake runner cannot alter ownership; apply the mode to the fixture.
+			return os.Chmod(dir, 0750)
+		}
+		return nil
+	}
+	if err := h.writeRedisACL(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil || !adopted || info.Mode().Perm() != 0750 {
+		t.Fatalf("Redis directory not adopted again: %v %v", info.Mode(), err)
+	}
+}

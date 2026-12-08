@@ -232,6 +232,9 @@ func (h Host) writeRedisACL() error {
 	if err != nil {
 		return err
 	}
+	if err := h.secureRedisDirectory(); err != nil {
+		return err
+	}
 	if err := h.write(redisACLPath, redisACL(admin, accounts), 0640); err != nil {
 		return err
 	}

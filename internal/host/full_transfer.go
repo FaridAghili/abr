@@ -1379,6 +1379,9 @@ func (h Host) startRestoredRedis() (result error) {
 	}
 	enabled := string(matches[0][1]) == "yes"
 	writeConfig := func(contents []byte) error {
+		if err := h.secureRedisDirectory(); err != nil {
+			return err
+		}
 		if err := h.write(name, contents, 0640); err != nil {
 			return err
 		}

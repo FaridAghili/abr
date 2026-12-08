@@ -553,7 +553,15 @@ fixture_refused 'import failed; database may be partially changed' database impo
 abr_ci remove fixture-literal
 sudo mysql --protocol=socket --user=root -e 'SET GLOBAL partial_revokes=OFF;'
 sudo rm -f /srv/apps/fixture-php/.env
+# Redis package upgrades hand /etc/redis back to redis:redis 2770; preparing
+# an app's Redis account must adopt it again.
+sudo chown redis:redis /etc/redis
+sudo chmod 2770 /etc/redis
 abr_ci env fixture-php
+case "$(stat -c '%u:%G:%a' /etc/redis)" in
+  0:redis:750|0:redis:2750) ;;
+  *) echo 'Redis configuration directory not adopted after a package upgrade' >&2; exit 1 ;;
+esac
 sudo test "$(sudo stat -c '%U:%a' /srv/apps/fixture-php/.env)" = abr-fixture-php:600
 sudo grep -Fx 'APP_ENV=production' /srv/apps/fixture-php/.env
 sudo grep -Fx 'APP_DEBUG=false' /srv/apps/fixture-php/.env

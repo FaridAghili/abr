@@ -105,12 +105,12 @@ func mysqlBufferPool(memory uint64) uint64 {
 
 const redisServiceDropIn = "/etc/systemd/system/redis-server.service.d/abr-supervised.conf"
 
-func (h Host) configureRedis() (result error) {
-	const include = "include /etc/redis/abr.conf"
-	path := "/etc/redis/redis.conf"
-	// Ubuntu's packaged directory may belong to redis. Adopt it before writing
-	// root-managed configuration, after checking that /etc cannot be replaced
-	// and the directory itself is not a symlink. Never recurse into its contents.
+// secureRedisDirectory adopts /etc/redis before root writes into it. The Redis
+// packages hand it back to redis:redis 2770 on every upgrade, so each write
+// adopts it again rather than trusting what setup left. It first checks that
+// /etc cannot be replaced and the directory itself is not a symlink, and never
+// recurses into its contents.
+func (h Host) secureRedisDirectory() error {
 	if !h.DryRun {
 		dir := h.path("/etc/redis")
 		if err := h.trustedDirectory(filepath.Dir(dir)); err != nil {
@@ -127,7 +127,13 @@ func (h Host) configureRedis() (result error) {
 	if err := h.command("chown", "--no-dereference", "root:redis", "/etc/redis"); err != nil {
 		return err
 	}
-	if err := h.command("chmod", "0750", "/etc/redis"); err != nil {
+	return h.command("chmod", "0750", "/etc/redis")
+}
+
+func (h Host) configureRedis() (result error) {
+	const include = "include /etc/redis/abr.conf"
+	path := "/etc/redis/redis.conf"
+	if err := h.secureRedisDirectory(); err != nil {
 		return err
 	}
 	if !h.DryRun {
