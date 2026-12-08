@@ -874,7 +874,7 @@ grep -E '^scheduler\.timer +waiting +enabled ' "$fixture_source/status.log"
 abr_ci logs fixture-php scheduler
 
 sudo cp -R "$fixture_source/laravel" /srv/apps/fixture-octane
-sudo cp /srv/apps/fixture-php/routes/web.php /srv/apps/fixture-octane/routes/web.php
+sudo cp /srv/apps/fixture-php/current/routes/web.php /srv/apps/fixture-octane/routes/web.php
 # This app needs built assets during Composer installation: exercise frontend-first.
 # Its frontend build also reads vendor, which a restored project lacks at first.
 sudo node -e 'const fs=require("node:fs"); const p="/srv/apps/fixture-octane/package.json"; const c=JSON.parse(fs.readFileSync(p)); c.scripts.prebuild="node abr-fixture-privileges.cjs && test -f vendor/autoload.php"; fs.writeFileSync(p,JSON.stringify(c,null,2)+"\n");'
@@ -958,7 +958,7 @@ for attempt in $(seq 20); do
   sleep 1
 done
 test "$(fixture_reverb_up)" = 200
-sudo test ! -f /srv/apps/fixture-octane/rr
+sudo test ! -f /srv/apps/fixture-octane/current/rr
 sudo test -x /usr/local/bin/rr
 abr_ci restart fixture-octane web
 # Exercise Caddy's error route while the disposable upstream is unavailable.
