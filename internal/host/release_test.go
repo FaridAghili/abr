@@ -476,3 +476,32 @@ func TestReleasesCompileTheirOwnViews(t *testing.T) {
 	}
 	refresh()
 }
+
+func TestWorkingTreeChecksSkipDependencies(t *testing.T) {
+	h, r, _, a, _ := servingFixture(t)
+	for range 2 {
+		if err := h.Deploy([]string{a.Name}, DeployOptions{NoPull: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var checks []string
+	for _, c := range r.calls {
+		if text := strings.Join(c.Args, " "); strings.Contains(text, "git status") {
+			checks = append(checks, text)
+		}
+	}
+	if len(checks) != 2 {
+		t.Fatalf("status checks: %q", checks)
+	}
+	for i, text := range checks {
+		for _, path := range []string{"vendor", "node_modules", "storage"} {
+			if !strings.Contains(text, ":(exclude,top,literal)"+path) {
+				t.Fatalf("status lists %s: %s", path, text)
+			}
+		}
+		// Ignored files matter only when a checkout becomes the first release.
+		if strings.Contains(text, "--ignored") != (i == 0) || strings.Contains(text, "--ignored ") {
+			t.Fatalf("status %d: %s", i, text)
+		}
+	}
+}

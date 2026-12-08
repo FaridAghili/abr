@@ -1137,13 +1137,15 @@ func (r *fakeRunner) releaseCommand(c Command) ([]byte, bool, error) {
 				top[first] = true
 			}
 			return []byte(strings.Join(slices.Sorted(maps.Keys(top)), "\x00")), true, nil
-		case len(args) > 0 && args[0] == "status" && slices.Contains(args, "--ignored"):
+		case len(args) > 0 && args[0] == "status" && slices.Contains(args, "--untracked-files=all"):
 			var entries []string
 			if r.dirty {
 				entries = append(entries, " M tracked-file")
 			}
-			for _, path := range r.ignored {
-				entries = append(entries, "!! "+path)
+			if slices.Contains(args, "--ignored=matching") {
+				for _, path := range r.ignored {
+					entries = append(entries, "!! "+path)
+				}
 			}
 			return []byte(strings.Join(entries, "\x00")), true, nil
 		}

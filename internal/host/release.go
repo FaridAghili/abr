@@ -295,7 +295,22 @@ func (h Host) pruneReleases(a config.App, live string) error {
 // commit: changed or untracked files, which only a restore may carry into a
 // release, and ignored paths, which must stay available after the switch.
 func (h Host) checkoutChanges(a config.App, env map[string]string) (changed, ignored []string, err error) {
-	out, err := h.asUser(a, env, true, "git", "status", "--porcelain=v1", "-z", "--ignored", "--untracked-files=all")
+	return h.workingChanges(a, env, true)
+}
+
+// workingChanges runs git status in a.Directory. Paths a release keeps or
+// rebuilds are left out: vendor/, node_modules/ and uploads hold too many files
+// to list. An ignored directory is listed once, not file by file.
+func (h Host) workingChanges(a config.App, env map[string]string, withIgnored bool) (changed, ignored []string, err error) {
+	args := []string{"status", "--porcelain=v1", "-z", "--untracked-files=all"}
+	if withIgnored {
+		args = append(args, "--ignored=matching")
+	}
+	args = append(args, "--", ".")
+	for _, path := range release.KeptPaths(a.Type == "laravel") {
+		args = append(args, ":(exclude,top,literal)"+path)
+	}
+	out, err := h.asUser(a, env, true, "git", args...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -328,7 +343,7 @@ func (h Host) checkoutChanges(a config.App, env map[string]string) (changed, ign
 func (h Host) releaseChanges(a config.App, env map[string]string, dir string) ([]string, error) {
 	served := a
 	served.Directory = dir
-	changed, _, err := h.checkoutChanges(served, env)
+	changed, _, err := h.workingChanges(served, env, false)
 	if err != nil {
 		return nil, err
 	}

@@ -67,13 +67,18 @@ func Shared(laravel bool) []string {
 // Octane writes an empty .rr.yaml when it starts without one.
 var rebuilt = []string{"vendor", "node_modules", "public/build", "public/hot", "public/storage", "bootstrap/cache", ".output", ".nuxt", ".nitro", ".cache", ".rr.yaml"}
 
+// KeptPaths lists the paths Kept covers, each with everything under it.
+func KeptPaths(laravel bool) []string {
+	return append(append(slices.Clone(rebuilt), Shared(laravel)...), Directory, Current)
+}
+
 // Kept reports whether an ignored path in an app's checkout stays available
 // once the app serves from releases: a shared path stays at the root, a
 // rebuilt one is produced again, and the releases themselves are abr's.
 // Paths are relative to the root; directories may end in a slash.
 func Kept(path string, laravel bool) bool {
 	path = strings.TrimSuffix(path, "/")
-	for _, name := range append(append(slices.Clone(rebuilt), Shared(laravel)...), Directory, Current) {
+	for _, name := range KeptPaths(laravel) {
 		if path == name || strings.HasPrefix(path, name+"/") {
 			return true
 		}
