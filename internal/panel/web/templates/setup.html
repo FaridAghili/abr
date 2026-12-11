@@ -15,7 +15,7 @@
     <div class="card-pad">
       {{template "error" .}}
       {{if $d.Replacing}}<div class="alert alert-warn mb-5">{{icon "alert"}}<span class="alert-body">This replaces the current account and signs out every session.</span></div>{{end}}
-      <ol class="grid gap-8">
+      <ol class="grid grid-cols-1 gap-8">
         <li>
           <h2 class="section-title flex items-center gap-2"><span class="step-num">1</span>Choose your account</h2>
           <div class="mt-4">
@@ -39,7 +39,7 @@
           <h2 class="section-title flex items-center gap-2"><span class="step-num">2</span>Add Abr to your authenticator</h2>
           <p class="section-sub">Scan the code with an app such as 1Password, Google Authenticator or Aegis.</p>
           <div class="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
-            <div class="qr grid shrink-0 place-items-center bg-white p-2">{{$d.QR}}</div>
+            <div class="qr-frame grid shrink-0 place-items-center bg-white p-2">{{$d.QR}}</div>
             <div class="min-w-0 flex-1">
               <p class="text-sm text-muted">Cannot scan? Enter this key instead:</p>
               <div class="copy mt-2"><code id="totp-secret">{{$d.Secret}}</code><button type="button" data-copy="totp-secret" aria-label="Copy the key">{{icon "copy"}}</button></div>
