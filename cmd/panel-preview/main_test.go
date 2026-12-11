@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"abr"
 	"abr/internal/config"
 	"abr/internal/panel"
 )
@@ -23,7 +24,7 @@ func TestPreviewServesPages(t *testing.T) {
 		t.Fatalf("demo configuration: %v", err)
 	}
 	backend := newDemoBackend(0)
-	server, err := panel.New(panel.Options{Version: "1.0.0", ConfigPath: configPath, StateDir: dir, AppsDir: filepath.Join(dir, "apps"),
+	server, err := panel.New(panel.Options{Version: abr.Version, ConfigPath: configPath, StateDir: dir, AppsDir: filepath.Join(dir, "apps"),
 		Backend: backend, Web: os.DirFS("../../internal/panel/web"), Reload: true})
 	if err != nil {
 		t.Fatal(err)

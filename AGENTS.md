@@ -1,6 +1,6 @@
 # Development rules
 
-- Keep version 1.0.0 until asked to bump it. Use Go from go.mod; develop on macOS ARM64 and ship CGO-free Linux AMD64.
+- Keep version 2.0.0 until asked to bump it. Use Go from go.mod; develop on macOS ARM64 and ship CGO-free Linux AMD64.
 - Treat this as the initial release. Do not add backward-compatibility code, legacy migrations or upgrade notes. Publish releases only when explicitly asked.
 - Keep portable logic separate from Ubuntu host operations. Keep the TUI thin and CLI scriptable; never report unexecuted work as success.
 - Keep the TUI minimal: small menus, one input field per step, and a short description and example for every field. Make advanced settings optional and guide users to the next step after successful work.

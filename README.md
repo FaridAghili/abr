@@ -4,7 +4,7 @@
 
 Deploy Laravel and Nuxt apps on a fresh **Ubuntu 26.04 LTS AMD64** VPS.
 Abr manages Caddy HTTPS, shared runtimes, app users, services, databases and ports.
-Use the guided terminal menu or scriptable CLI. Version **1.0.0**.
+Use the guided terminal menu or scriptable CLI. Version **2.0.0**.
 
 ## Install and set up
 

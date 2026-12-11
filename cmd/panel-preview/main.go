@@ -26,6 +26,7 @@ import (
 	"syscall"
 	"time"
 
+	"abr"
 	"abr/internal/backup"
 	"abr/internal/panel"
 )
@@ -91,7 +92,7 @@ func run() error {
 
 	backend := newDemoBackend(*latency)
 	server, err := panel.New(panel.Options{
-		Version: "1.0.0", ConfigPath: configPath, StateDir: dir, AppsDir: filepath.Join(dir, "apps"),
+		Version: abr.Version, ConfigPath: configPath, StateDir: dir, AppsDir: filepath.Join(dir, "apps"),
 		Executable: executable, BaseArgs: []string{"--state-dir", dir},
 		Backend: backend, Web: webFS, Reload: webFS != nil,
 		HostKey: func() (backup.HostKey, error) {
