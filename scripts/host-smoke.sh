@@ -1267,7 +1267,16 @@ panel_output=$(abr_ci panel enable --domain panel.localhost)
 printf '%s\n' "$panel_output"
 panel_link=$(printf '%s\n' "$panel_output" | grep -oE 'https://panel\.localhost/setup/[A-Za-z0-9_-]+')
 sudo systemctl is-active --quiet abr-panel.service
-sudo test -S /run/abr-panel/panel.sock
+# systemctl restart returns before the panel has created its socket.
+for _ in $(seq 1 20); do
+  sudo test -S /run/abr-panel/panel.sock && break
+  sleep 1
+done
+if ! sudo test -S /run/abr-panel/panel.sock; then
+  echo 'The panel did not create its socket' >&2
+  sudo journalctl -u abr-panel.service --no-pager -n 50 >&2
+  exit 1
+fi
 [[ $(sudo stat -c '%a %U %G' /run/abr-panel/panel.sock) == '660 root caddy' ]]
 panel_curl --fail --retry 10 --retry-all-errors --retry-delay 1 https://panel.localhost/healthz | grep -Fx ok
 panel_curl --fail "$panel_link" | grep -F 'Add Abr to your authenticator'
