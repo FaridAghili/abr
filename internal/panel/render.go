@@ -33,7 +33,7 @@ type view struct {
 	Data    any
 }
 
-func (s *Server) loadTemplates() error {
+func (s *Server) loadTemplates() (map[string]*template.Template, error) {
 	funcs := template.FuncMap{
 		"asset":    s.assetURL,
 		"ago":      func(t time.Time) string { return ago(s.now(), t) },
@@ -72,34 +72,51 @@ func (s *Server) loadTemplates() error {
 		"now":      s.now,
 	}
 	base := template.New("base").Funcs(funcs)
-	base, err := base.ParseFS(webFS, "web/templates/_*.html")
+	base, err := base.ParseFS(s.o.Web, "templates/_*.html")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	pages, err := fs.Glob(webFS, "web/templates/[a-z]*.html")
+	names, err := fs.Glob(s.o.Web, "templates/[a-z]*.html")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	s.pages = map[string]*template.Template{}
-	for _, p := range pages {
+	pages := map[string]*template.Template{}
+	for _, p := range names {
 		t, err := base.Clone()
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if t, err = t.ParseFS(webFS, p); err != nil {
-			return fmt.Errorf("%s: %w", p, err)
+		if t, err = t.ParseFS(s.o.Web, p); err != nil {
+			return nil, fmt.Errorf("%s: %w", p, err)
 		}
-		s.pages[strings.TrimSuffix(path.Base(p), ".html")] = t
+		pages[strings.TrimSuffix(path.Base(p), ".html")] = t
 	}
-	return nil
+	return pages, nil
+}
+
+// page returns a page's templates, parsed again on every call with Reload.
+func (s *Server) page(name string) (*template.Template, error) {
+	pages := s.pages
+	if s.o.Reload {
+		var err error
+		if pages, err = s.loadTemplates(); err != nil {
+			return nil, err
+		}
+	}
+	t, ok := pages[name]
+	if !ok {
+		return nil, fmt.Errorf("unknown page %s", name)
+	}
+	return t, nil
 }
 
 // render draws a page inside the layout, or only its "content" block for
 // htmx requests that target the main area.
 func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, v view) {
-	t, ok := s.pages[page]
-	if !ok {
-		http.Error(w, "unknown page", http.StatusInternalServerError)
+	t, err := s.page(page)
+	if err != nil {
+		s.logf("render %s: %v", page, err)
+		http.Error(w, "cannot show this page", http.StatusInternalServerError)
 		return
 	}
 	u := userOf(r)
@@ -140,9 +157,10 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, page string, v v
 
 // fragment draws one named template of a page, for htmx updates.
 func (s *Server) fragment(w http.ResponseWriter, r *http.Request, page, name string, data any) {
-	t, ok := s.pages[page]
-	if !ok {
-		http.Error(w, "unknown page", http.StatusInternalServerError)
+	t, err := s.page(page)
+	if err != nil {
+		s.logf("render %s: %v", page, err)
+		http.Error(w, "cannot show this part", http.StatusInternalServerError)
 		return
 	}
 	var buf bytes.Buffer
@@ -153,6 +171,38 @@ func (s *Server) fragment(w http.ResponseWriter, r *http.Request, page, name str
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = buf.WriteTo(w)
+}
+
+// Pages that run slow commands show at once with a placeholder (the
+// "deferred" template), which then loads the slow section from the same
+// URL with ?part=NAME.
+
+// part names the section a request asks for, or "" for the whole page.
+func part(r *http.Request) string { return r.URL.Query().Get("part") }
+
+// partURL is the request's own URL asking for one section.
+func partURL(r *http.Request, name string) string {
+	q := r.URL.Query()
+	q.Set("part", name)
+	return r.URL.Path + "?" + q.Encode()
+}
+
+// outputData is a read-only command's output for a deferred section.
+type outputData struct {
+	Output []Block
+	Err    string
+}
+
+// outputPart runs a read-only command and draws its output as one of a
+// page's deferred sections.
+func (s *Server) outputPart(w http.ResponseWriter, r *http.Request, page string, args []string) {
+	var out Output
+	var d outputData
+	if err := s.o.Backend.Run(args, &out); err != nil {
+		d.Err = err.Error()
+	}
+	d.Output = out.Blocks()
+	s.fragment(w, r, page, "outputpart", d)
 }
 
 // flash shows a short message on the next page.

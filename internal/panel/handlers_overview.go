@@ -28,6 +28,8 @@ type liveData struct {
 	Filesystems []disk.Filesystem
 	CPU, Memory []float64 // The last hour, for sparklines.
 	Err         string
+	// Pending draws placeholders that load the measurement after the page.
+	Pending bool
 }
 
 type problem struct {
@@ -75,7 +77,7 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 		s.failPage(w, r, err)
 		return
 	}
-	d := overviewData{Apps: s.appInfos(c), Counts: map[string]int{}, Total: len(c.Apps), Groups: len(c.Groups), Panel: c.Panel.Domain, Live: s.live()}
+	d := overviewData{Apps: s.appInfos(c), Counts: map[string]int{}, Total: len(c.Apps), Groups: len(c.Groups), Panel: c.Panel.Domain, Live: liveData{Pending: true}}
 	for _, a := range d.Apps {
 		d.Counts[a.State]++
 		switch a.State {
@@ -92,7 +94,8 @@ func (s *Server) overview(w http.ResponseWriter, r *http.Request) {
 	if len(d.Deployments) > 8 {
 		d.Deployments = d.Deployments[:8]
 	}
-	for _, f := range d.Live.Filesystems {
+	filesystems, _ := s.o.Backend.Filesystems()
+	for _, f := range filesystems {
 		if f.UsedPercent >= float64(s.settings.get().Alerts.DiskPercent) {
 			d.Problems = append(d.Problems, problem{Text: f.Path + " is " + pctText(f.UsedPercent) + " full", Link: "/server/disk", Kind: "warn"})
 		}
@@ -131,6 +134,8 @@ type monitorData struct {
 	Series []Series
 	Live   resources.Report
 	Err    string
+	// Pending draws a placeholder that loads the apps' usage after the page.
+	Pending bool
 }
 
 var ranges = map[string]time.Duration{"1h": time.Hour, "6h": 6 * time.Hour, "24h": 24 * time.Hour, "7d": 7 * 24 * time.Hour}
@@ -148,12 +153,7 @@ func (s *Server) monitor(w http.ResponseWriter, r *http.Request) {
 	name, span := rangeOf(r)
 	until := s.now()
 	since := until.Add(-span)
-	d := monitorData{Range: name, Ranges: []string{"1h", "6h", "24h", "7d"}, Since: since, Until: until, Series: s.history.serverSeries(since)}
-	report, err := s.liveUsage("")
-	if err != nil {
-		d.Err = err.Error()
-	}
-	d.Live = report
+	d := monitorData{Range: name, Ranges: []string{"1h", "6h", "24h", "7d"}, Since: since, Until: until, Series: s.history.serverSeries(since), Pending: true}
 	s.render(w, r, "monitor", view{Title: "Monitor", Section: "monitor", Data: d})
 }
 

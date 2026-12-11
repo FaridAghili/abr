@@ -14,6 +14,25 @@
 {{end}}
 {{end}}
 
+{{/* Slow sections, loaded after their pages by "deferred". */}}
+{{define "part-backups"}}
+<div>
+{{with .HostKey}}
+<section class="card card-pad mb-6 border-accent!" aria-labelledby="hostkey-title">
+  <h2 class="card-title" id="hostkey-title">Check the backup server's identity</h2>
+  <p class="card-sub mt-1">Compare this fingerprint with the backup server's, for example with <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> there.</p>
+  <dl class="kbd-list mt-4 grid gap-3"><div><dt>Address</dt><dd class="font-mono text-sm">{{.Address}}</dd></div><div><dt>Fingerprint</dt><dd class="font-mono text-sm">{{.Fingerprint}}</dd></div></dl>
+  {{if .Known}}<p class="mt-4 flex items-center gap-2 text-sm text-good">{{icon "check"}}Already trusted.</p>{{else}}
+  <form class="mt-4" method="post" action="/server/action/trust"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="fingerprint" value="{{.Fingerprint}}"><button class="btn btn-primary">{{icon "check"}}It matches: trust and test</button></form>{{end}}
+</section>
+{{end}}
+{{template "output-of" .}}
+</div>
+{{end}}
+{{define "part-diagnostics"}}<div>{{template "output-of" .}}</div>{{end}}
+{{define "part-logs"}}<div>{{template "output-of" .}}{{if not (or .Output .Err)}}<div class="card">{{template "empty" dict "Icon" "logs" "Title" "Nothing logged" "Text" "No app has lines in this log yet."}}</div>{{end}}</div>{{end}}
+{{define "part-errors"}}<div>{{template "output-of" .}}{{if not (or .Output .Err)}}<div class="card">{{template "empty" dict "Icon" "check" "Title" "No errors" "Text" "No app logged errors in this range."}}</div>{{end}}</div>{{end}}
+
 {{define "output-of"}}
 {{with .Err}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
 {{with .Output}}<div class="output">{{blocks .}}</div>{{end}}
@@ -90,19 +109,9 @@
   <div><h1 class="page-title">Backups</h1><p class="page-sub">Each app's database, .env and uploads, stored on the backup server or on this server.</p></div>
   <a class="btn" href="/server/restore">{{icon "rollback"}}Restore</a>
 </div>
-{{with $d.HostKey}}
-<section class="card card-pad mb-6 border-accent!" aria-labelledby="hostkey-title">
-  <h2 class="card-title" id="hostkey-title">Check the backup server's identity</h2>
-  <p class="card-sub mt-1">Compare this fingerprint with the backup server's, for example with <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> there.</p>
-  <dl class="kbd-list mt-4 grid gap-3"><div><dt>Address</dt><dd class="font-mono text-sm">{{.Address}}</dd></div><div><dt>Fingerprint</dt><dd class="font-mono text-sm">{{.Fingerprint}}</dd></div></dl>
-  {{if .Known}}<p class="mt-4 flex items-center gap-2 text-sm text-good">{{icon "check"}}Already trusted.</p>{{else}}
-  <form class="mt-4" method="post" action="/server/action/trust"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="fingerprint" value="{{.Fingerprint}}"><button class="btn btn-primary">{{icon "check"}}It matches: trust and test</button></form>{{end}}
-</section>
-{{end}}
-
 <section class="mb-8" aria-labelledby="status-title">
   <h2 class="section-title" id="status-title">Status</h2>
-  <div class="mt-3">{{template "output-of" $d}}</div>
+  <div class="mt-3">{{template "deferred" dict "URL" $d.PartURL "Text" (or (and (index $d.Default "hostkey") "Checking backups and connecting to the backup server…") "Checking backups…") "Hint" "Reads each app's last backup and schedule."}}</div>
 </section>
 
 <div class="grid gap-6 lg:grid-cols-2">
@@ -255,14 +264,20 @@
     <form method="post" action="/server/action/ports"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn">{{icon "tools"}}Reconcile ports</button></form>
   </div>
 </div>
-{{template "output-of" $d}}
+{{template "deferred" dict "URL" $d.PartURL "Text" "Running diagnostics…" "Hint" "Checks packages, services, ports and configuration; usually 5 to 20 seconds."}}
 {{end}}
 
 {{define "server-disk"}}{{$d := .Data}}
 <div class="page-head">
-  <div><h1 class="page-title">Disk usage</h1><p class="page-sub">{{with $d.Disk}}{{if not .MeasuredAt.IsZero}}Measured {{ago .MeasuredAt}}{{if .Cached}} (cached){{end}}{{end}}{{end}}</p></div>
+  <div><h1 class="page-title">Disk usage</h1><p class="page-sub">Space per filesystem and per app.</p></div>
   <a class="btn" href="/server/disk?refresh=1">{{icon "refresh"}}Measure again</a>
 </div>
+{{template "deferred" dict "URL" $d.PartURL "Text" (or (and (eq $d.Type "refresh") "Measuring every app's folders…") "Reading disk usage…") "Hint" (or (and (eq $d.Type "refresh") "Measuring large apps can take a minute.") "Measurements are kept for a minute.")}}
+{{end}}
+
+{{define "part-disk"}}{{$d := .}}
+<div>
+{{with $d.Disk}}{{if not .MeasuredAt.IsZero}}<p class="mb-3 text-sm text-muted">Measured {{ago .MeasuredAt}}{{if .Cached}} (cached){{end}}</p>{{end}}{{end}}
 {{with $d.Err}}<div class="alert alert-warn mb-4">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
 {{with $d.Disk}}
 <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -283,6 +298,7 @@
 {{end}}
 {{range .Notes}}<p class="hint mt-2">{{.}}</p>{{end}}
 {{end}}
+</div>
 {{end}}
 
 {{define "server-logs"}}{{$d := .Data}}
@@ -292,7 +308,7 @@
     {{range list (list "journal" "Services") (list "application" "Laravel") (list "deployment" "Deployment") (list "history" "History")}}<a href="/server/logs?type={{index . 0}}"{{if eq (index . 0) $d.Type}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}
   </nav>
 </div>
-{{template "output-of" $d}}
+{{template "deferred" dict "URL" $d.PartURL "Text" "Reading logs of every app…" "Hint" "Collects the newest lines of each app."}}
 {{end}}
 
 {{define "server-errors"}}{{$d := .Data}}
@@ -302,7 +318,7 @@
     {{range list (list "1h" "1 hour") (list "24h" "24 hours") (list "7d" "7 days") (list "deploy" "Last deploy")}}<a href="/server/errors?since={{index . 0}}"{{if eq (index . 0) $d.Since}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}
   </nav>
 </div>
-{{template "output-of" $d}}
+{{template "deferred" dict "URL" $d.PartURL "Text" "Reading Laravel logs…" "Hint" "Groups the errors of every Laravel app; large logs take longer."}}
 {{end}}
 
 {{define "server-deploy"}}

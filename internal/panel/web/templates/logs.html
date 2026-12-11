@@ -2,7 +2,7 @@
 {{template "apphead" $v}}
 {{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
 
-<form class="card card-pad mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_8rem_auto] sm:items-end" method="get" action="/apps/{{$name}}/logs" hx-get="/apps/{{$name}}/logs" hx-target="#log-output" hx-push-url="true" hx-trigger="change, submit">
+<form id="log-form" class="card card-pad mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_8rem_auto] sm:items-end" hx-indicator="#log-form, #log-output" method="get" action="/apps/{{$name}}/logs" hx-get="/apps/{{$name}}/logs" hx-target="#log-output" hx-push-url="true" hx-trigger="change, submit">
   <div class="field">
     <label class="label" for="log-type">Log</label>
     <select class="select" id="log-type" name="type">
@@ -28,7 +28,7 @@
     <button class="btn" type="button" data-follow="log-output" data-url="/apps/{{$name}}/logs/follow" aria-pressed="false" data-show-when="type=journal">{{icon "play"}}<span>Follow live</span></button>
   </div>
 </form>
-<div id="log-output">{{template "output" $d}}</div>
+<div id="log-output" class="dims">{{template "deferred" dict "URL" $d.OutputURL "Text" "Reading logs…" "Hint" (print "The newest " $d.Lines " lines.")}}</div>
 {{end}}
 
 {{define "output"}}

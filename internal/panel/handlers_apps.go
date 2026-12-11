@@ -208,8 +208,7 @@ func fieldsOf(v string) []string {
 }
 
 type appOverviewData struct {
-	Status      []Block
-	StatusErr   string
+	StatusURL   string
 	Deployments []Deployment
 	Live        string
 	Releases    []string
@@ -226,12 +225,11 @@ func (s *Server) appOverview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d := appOverviewData{Setup: r.URL.Query().Get("setup") == "1", Until: s.now(), Since: s.now().Add(-24 * time.Hour)}
-	var out Output
-	if err := s.o.Backend.Run([]string{"status", a.Name}, &out); err != nil {
-		d.StatusErr = err.Error()
+	if part(r) == "status" {
+		s.outputPart(w, r, "app", []string{"status", a.Name})
+		return
 	}
-	d.Status = out.Blocks()
+	d := appOverviewData{Setup: r.URL.Query().Get("setup") == "1", Until: s.now(), Since: s.now().Add(-24 * time.Hour), StatusURL: partURL(r, "status")}
 	d.Deployments, _ = s.o.Backend.Deployments(a.Name, 5)
 	d.Live, d.Releases, _ = s.o.Backend.Releases(a.Name)
 	d.Auto = s.settings.get().Auto[a.Name]
@@ -284,11 +282,12 @@ func (s *Server) appDeployments(w http.ResponseWriter, r *http.Request) {
 }
 
 type errorsData struct {
-	Since, Query string
-	Groups       []laravellog.Group
-	Deployed     *time.Time
-	Err          string
-	NewCount     int
+	Name, ListURL string
+	Since, Query  string
+	Groups        []laravellog.Group
+	Deployed      *time.Time
+	Err           string
+	NewCount      int
 }
 
 func (s *Server) appErrors(w http.ResponseWriter, r *http.Request) {
@@ -296,9 +295,14 @@ func (s *Server) appErrors(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d := errorsData{Since: r.URL.Query().Get("since"), Query: strings.TrimSpace(r.URL.Query().Get("q"))}
+	d := errorsData{Name: a.Name, Since: r.URL.Query().Get("since"), Query: strings.TrimSpace(r.URL.Query().Get("q"))}
 	if !slices.Contains([]string{"24h", "7d", "deploy", "1h"}, d.Since) {
 		d.Since = "7d"
+	}
+	if part(r) != "list" {
+		d.ListURL = partURL(r, "list")
+		s.render(w, r, "errors", view{Title: a.Name + " · Errors", Section: "apps", Data: s.appView(c, a, "errors", d)})
+		return
 	}
 	groups, deployed, err := s.o.Backend.Errors(a.Name, d.Since)
 	if err != nil {
@@ -314,7 +318,7 @@ func (s *Server) appErrors(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Groups = append(d.Groups, g)
 	}
-	s.render(w, r, "errors", view{Title: a.Name + " · Errors", Section: "apps", Data: s.appView(c, a, "errors", d)})
+	s.fragment(w, r, "errors", "list", d)
 }
 
 var errorID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -333,12 +337,11 @@ func (s *Server) appError(w http.ResponseWriter, r *http.Request) {
 	if !slices.Contains([]string{"24h", "7d", "deploy", "1h"}, since) {
 		since = "7d"
 	}
-	var out Output
-	err := s.o.Backend.Run([]string{"errors", a.Name, id, flagValue("since", since)}, &out)
-	d := map[string]any{"ID": id, "Since": since, "Output": out.Blocks(), "Err": ""}
-	if err != nil {
-		d["Err"] = err.Error()
+	if part(r) == "detail" {
+		s.outputPart(w, r, "error", []string{"errors", a.Name, id, flagValue("since", since)})
+		return
 	}
+	d := map[string]any{"ID": id, "Since": since, "DetailURL": partURL(r, "detail")}
 	s.render(w, r, "error", view{Title: a.Name + " · Error", Section: "apps", Data: s.appView(c, a, "errors", d)})
 }
 
@@ -348,6 +351,7 @@ type logsData struct {
 	Output        []Block
 	Err           string
 	Services      []string
+	OutputURL     string
 }
 
 func appServices(a config.App) []string {
@@ -392,16 +396,17 @@ func (s *Server) appLogs(w http.ResponseWriter, r *http.Request) {
 		args = append(args, d.Service)
 	}
 	args = append(args, flagValue("type", d.Type), flagValue("lines", fmt.Sprint(d.Lines)))
+	if part(r) != "output" && !(r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "log-output") {
+		d.OutputURL = partURL(r, "output")
+		s.render(w, r, "logs", view{Title: a.Name + " · Logs", Section: "apps", Data: s.appView(c, a, "logs", d)})
+		return
+	}
 	var out Output
 	if err := s.o.Backend.Run(args, &out); err != nil {
 		d.Err = err.Error()
 	}
 	d.Output = out.Blocks()
-	if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Target") == "log-output" {
-		s.fragment(w, r, "logs", "output", d)
-		return
-	}
-	s.render(w, r, "logs", view{Title: a.Name + " · Logs", Section: "apps", Data: s.appView(c, a, "logs", d)})
+	s.fragment(w, r, "logs", "output", d)
 }
 
 // followLogs streams the app's journal as server-sent events until the
@@ -877,7 +882,7 @@ func (s *Server) autoSubmit(w http.ResponseWriter, r *http.Request) {
 
 type manageData struct {
 	AllGroups []string
-	Disk      []Block
+	DiskURL   string
 	Info      [][2]string
 }
 
@@ -892,9 +897,11 @@ func (s *Server) managePage(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Info = [][2]string{{"Ubuntu user", a.User}, {"Project", a.Directory}, {"Serving release", filepath.Join(a.Directory, "current")}, {"Environment", filepath.Join(a.Directory, ".env")}}
 	if r.URL.Query().Get("disk") == "1" {
-		var out Output
-		_ = s.o.Backend.Run([]string{"disk", a.Name}, &out)
-		d.Disk = out.Blocks()
+		if part(r) == "disk" {
+			s.outputPart(w, r, "manage", []string{"disk", a.Name})
+			return
+		}
+		d.DiskURL = partURL(r, "disk")
 	}
 	s.render(w, r, "manage", view{Title: a.Name + " · Manage", Section: "apps", Data: s.appView(c, a, "manage", d)})
 }

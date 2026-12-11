@@ -13,6 +13,11 @@
     <button class="btn btn-icon" type="submit" aria-label="Search">{{icon "search"}}</button>
   </form>
 </div>
+{{template "deferred" dict "URL" $d.ListURL "Text" "Reading the Laravel log…" "Hint" "Groups errors in this range; large logs take longer."}}
+{{end}}
+
+{{define "list"}}{{$d := .}}{{$name := .Name}}
+<div>
 {{with $d.Err}}<div class="alert alert-warn mb-4">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
 {{if $d.Groups}}
 <p class="mb-3 text-sm text-muted">{{len $d.Groups}} kind{{if ne (len $d.Groups) 1}}s{{end}} of error{{with $d.NewCount}} · <span class="font-medium text-warn">{{.}} new since the last deployment</span>{{end}}{{with $d.Deployed}} (deployed {{template "time" .}}){{end}}</p>
@@ -32,4 +37,5 @@
 {{else if not $d.Err}}
 <div class="card">{{template "empty" dict "Icon" "check" "Title" "No errors" "Text" (print "The Laravel log has no errors in this range" (or (and $d.Query " that match the search") "") ".")}}</div>
 {{end}}
+</div>
 {{end}}

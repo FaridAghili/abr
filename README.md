@@ -182,6 +182,21 @@ commits of its branch: through a GitHub webhook, by checking GitHub every few
 minutes, or both. Both are off until you turn them on, and each commit deploys
 once, so a failed or rolled-back deployment is not retried.
 
+To work on the panel's pages, run a preview on your own computer; it needs no
+server and changes nothing. It signs you in and shows made-up apps in every
+state, with delays like a real server's and jobs that print invented output:
+
+```sh
+go run ./cmd/panel-preview                     # http://127.0.0.1:8080
+go run ./cmd/panel-preview -listen 0.0.0.0:8080  # also open it on a phone on this network
+scripts/panel-css.sh --watch                   # in a second terminal
+```
+
+The preview reads templates and CSS from `internal/panel/web` on every request,
+so refreshing the browser shows changes; restart it after changing Go code.
+`-latency 0` answers at once, and `-latency 3` slows commands down to check the
+loading states.
+
 ## Everyday commands
 
 | Task | Command |

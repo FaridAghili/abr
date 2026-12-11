@@ -44,6 +44,11 @@ type Options struct {
 	Log io.Writer
 	// Now is replaced in tests.
 	Now func() time.Time
+	// Web holds the templates and static files; nil uses the copy built
+	// into abr. With Reload, every request reads it again, so previews show
+	// edits to templates and CSS without a restart.
+	Web    fs.FS
+	Reload bool
 }
 
 type Server struct {
@@ -89,6 +94,13 @@ func New(o Options) (*Server, error) {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
+	if o.Web == nil {
+		web, err := fs.Sub(webFS, "web")
+		if err != nil {
+			return nil, err
+		}
+		o.Web = web
+	}
 	dir := Dir(o.StateDir)
 	if err := ensureDir(dir); err != nil {
 		return nil, err
@@ -106,10 +118,10 @@ func New(o Options) (*Server, error) {
 	s.audit = &auditLog{dir: dir}
 	s.notify = &notifier{settings: s.settings}
 	s.auto = &autoDeploy{pending: map[string]string{}, branches: map[string]string{}}
-	if err := s.loadAssets(); err != nil {
+	if s.assets, err = loadAssets(o.Web); err != nil {
 		return nil, err
 	}
-	if err := s.loadTemplates(); err != nil {
+	if s.pages, err = s.loadTemplates(); err != nil {
 		return nil, err
 	}
 	s.handler = s.routes()
@@ -222,38 +234,58 @@ func (s *Server) cleanUploads() {
 	}
 }
 
-func (s *Server) loadAssets() error {
-	s.assets = map[string]asset{}
-	return fs.WalkDir(webFS, "web/static", func(p string, d fs.DirEntry, err error) error {
+func loadAssets(web fs.FS) (map[string]asset, error) {
+	assets := map[string]asset{}
+	return assets, fs.WalkDir(web, "static", func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
 		}
-		data, err := webFS.ReadFile(p)
+		a, err := readAsset(web, p)
 		if err != nil {
 			return err
 		}
-		sum := sha256.Sum256(data)
-		name := strings.TrimPrefix(p, "web/static/")
-		ctype := mime.TypeByExtension(path.Ext(name))
-		switch path.Ext(name) {
-		case ".js":
-			ctype = "text/javascript; charset=utf-8"
-		case ".css":
-			ctype = "text/css; charset=utf-8"
-		case ".woff2":
-			ctype = "font/woff2"
-		case ".svg":
-			ctype = "image/svg+xml"
-		}
-		s.assets[name] = asset{data: data, hash: hex.EncodeToString(sum[:])[:12], ctype: ctype}
+		assets[strings.TrimPrefix(p, "static/")] = a
 		return nil
 	})
+}
+
+func readAsset(web fs.FS, p string) (asset, error) {
+	data, err := fs.ReadFile(web, p)
+	if err != nil {
+		return asset{}, err
+	}
+	sum := sha256.Sum256(data)
+	ctype := mime.TypeByExtension(path.Ext(p))
+	switch path.Ext(p) {
+	case ".js":
+		ctype = "text/javascript; charset=utf-8"
+	case ".css":
+		ctype = "text/css; charset=utf-8"
+	case ".woff2":
+		ctype = "font/woff2"
+	case ".svg":
+		ctype = "image/svg+xml"
+	}
+	return asset{data: data, hash: hex.EncodeToString(sum[:])[:12], ctype: ctype}, nil
+}
+
+// asset returns a static file, read again on every call with Reload.
+func (s *Server) asset(name string) (asset, bool) {
+	if s.o.Reload {
+		if !fs.ValidPath(name) {
+			return asset{}, false
+		}
+		a, err := readAsset(s.o.Web, "static/"+name)
+		return a, err == nil
+	}
+	a, ok := s.assets[name]
+	return a, ok
 }
 
 // static serves embedded assets; versioned URLs are cached for a year.
 func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, "/static/")
-	a, ok := s.assets[name]
+	a, ok := s.asset(name)
 	if !ok {
 		http.NotFound(w, r)
 		return
@@ -273,7 +305,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) assetURL(name string) string {
-	if a, ok := s.assets[name]; ok {
+	if a, ok := s.asset(name); ok {
 		return "/static/" + name + "?v=" + a.hash
 	}
 	return "/static/" + name

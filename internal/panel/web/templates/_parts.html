@@ -1,4 +1,25 @@
 {{/* Shared parts used by several pages. */}}
+
+{{/* deferred: URL Text Hint. A section that loads after the page shows, for
+     commands that take seconds; it shows what runs, for how long, and lets
+     the visitor try again when loading fails. */}}
+{{define "deferred"}}
+<div class="deferred" hx-get="{{.URL}}" hx-trigger="load, retry" hx-swap="outerHTML" data-deferred>
+  <div class="loading" role="status" data-loading>
+    <span class="spinner"></span>
+    <span class="min-w-0"><span class="loading-title">{{.Text}}</span><span class="loading-note" data-elapsed>{{or .Hint "This can take a few seconds."}}</span></span>
+  </div>
+  <div class="alert alert-bad" role="alert" data-deferred-error hidden>{{icon "alert"}}<span class="alert-body flex-1"><span class="font-medium">Could not load this.</span> <span data-deferred-reason></span></span><button type="button" class="btn btn-sm" data-retry>{{icon "refresh"}}Try again</button></div>
+</div>
+{{end}}
+
+{{/* outputpart: a read-only command's output loaded by "deferred". */}}
+{{define "outputpart"}}
+<div class="output">
+  {{with .Err}}<div class="alert alert-warn">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+  {{if .Output}}{{blocks .Output}}{{else if not .Err}}<p class="text-sm text-muted">Nothing to show.</p>{{end}}
+</div>
+{{end}}
 {{define "chartcard"}}{{$s := .Series}}
 <section class="card card-pad">
   <div class="flex items-baseline justify-between gap-3">

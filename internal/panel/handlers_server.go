@@ -28,6 +28,9 @@ type serverData struct {
 	Since   string
 	Type    string
 	Default map[string]string
+	// PartURL loads the page's slow section after the page shows.
+	PartURL string
+	CSRF    string
 }
 
 type archive struct {
@@ -58,8 +61,17 @@ func (s *Server) serverSubpage(w http.ResponseWriter, r *http.Request) {
 		s.failPage(w, r, err)
 		return
 	}
-	d := serverData{Page: page, Apps: c.Apps, Default: map[string]string{}}
+	d := serverData{Page: page, Apps: c.Apps, Default: map[string]string{}, CSRF: userOf(r).csrf}
+	// These pages run slow commands: the page shows first, then its output.
+	slow := slices.Contains([]string{"backups", "diagnostics", "disk", "logs", "errors"}, page)
+	partial := slow && part(r) == "output"
+	if slow && !partial {
+		d.PartURL = partURL(r, "output")
+	}
 	run := func(args ...string) {
+		if !partial {
+			return
+		}
 		var out Output
 		if err := s.o.Backend.Run(args, &out); err != nil {
 			d.Err = err.Error()
@@ -79,7 +91,10 @@ func (s *Server) serverSubpage(w http.ResponseWriter, r *http.Request) {
 		run("backup", "status")
 		d.Default["directory"] = "/var/backups/abr/apps"
 		d.Default["full"] = "/var/backups/abr/full-" + s.now().UTC().Format("20060102T150405Z") + ".tar.gz"
-		if r.URL.Query().Get("hostkey") == "1" && s.o.HostKey != nil {
+		if r.URL.Query().Get("hostkey") == "1" {
+			d.Default["hostkey"] = "1"
+		}
+		if partial && r.URL.Query().Get("hostkey") == "1" && s.o.HostKey != nil {
 			key, err := s.o.HostKey()
 			if err != nil {
 				d.Err = err.Error()
@@ -92,15 +107,22 @@ func (s *Server) serverSubpage(w http.ResponseWriter, r *http.Request) {
 		d.Archive = localArchives("/var/backups/abr")
 	case "diagnostics":
 		run("doctor")
-		var ports Output
-		_ = s.o.Backend.Run([]string{"ports"}, &ports)
-		d.Output = append(d.Output, ports.Blocks()...)
+		if partial {
+			var ports Output
+			_ = s.o.Backend.Run([]string{"ports"}, &ports)
+			d.Output = append(d.Output, ports.Blocks()...)
+		}
 	case "disk":
-		report, err := s.o.Backend.Disk(r.URL.Query().Get("refresh") == "1")
-		if err != nil {
-			d.Err = err.Error()
-		} else {
-			d.Disk = &report
+		if r.URL.Query().Get("refresh") == "1" {
+			d.Type = "refresh"
+		}
+		if partial {
+			report, err := s.o.Backend.Disk(r.URL.Query().Get("refresh") == "1")
+			if err != nil {
+				d.Err = err.Error()
+			} else {
+				d.Disk = &report
+			}
 		}
 	case "logs":
 		d.Type = r.URL.Query().Get("type")
@@ -114,6 +136,10 @@ func (s *Server) serverSubpage(w http.ResponseWriter, r *http.Request) {
 			d.Since = "7d"
 		}
 		run("errors", "--all", flagValue("since", d.Since))
+	}
+	if partial {
+		s.fragment(w, r, "server", "part-"+page, d)
+		return
 	}
 	s.render(w, r, "server", view{Title: title, Section: section, Data: d})
 }

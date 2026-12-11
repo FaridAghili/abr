@@ -86,6 +86,11 @@
 {{end}}
 
 {{define "live"}}
+{{if .Pending}}
+<section class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" aria-label="Server usage" aria-busy="true" hx-get="/overview/live" hx-trigger="load" hx-swap="outerHTML">
+  {{range list (list "cpu" "CPU") (list "memory" "Memory") (list "wave" "Load") (list "disk" "Disk")}}<div class="card kpi"><p class="kpi-label">{{icon (index . 0)}}{{index . 1}}</p><p class="kpi-value"><span class="skeleton"></span></p><p class="kpi-foot">Measuring…</p></div>{{end}}
+</section>
+{{else}}
 <section class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" aria-label="Server usage" hx-get="/overview/live" hx-trigger="every 15s" hx-swap="outerHTML">
   <div class="card kpi">
     <p class="kpi-label">{{icon "cpu"}}CPU</p>
@@ -116,4 +121,5 @@
   {{end}}
   {{with .Err}}<p class="col-span-full text-xs text-muted">Usage: {{.}}</p>{{end}}
 </section>
+{{end}}
 {{end}}

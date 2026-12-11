@@ -21,7 +21,8 @@
 {{end}}
 
 {{define "live"}}
-<div hx-get="/monitor/live" hx-trigger="every 10s" hx-swap="outerHTML">
+<div hx-get="/monitor/live" hx-trigger="{{if .Pending}}load, {{end}}every 10s" hx-swap="outerHTML">
+  {{if .Pending}}<div class="card"><div class="loading" role="status"><span class="spinner"></span><span><span class="loading-title">Measuring apps…</span><span class="loading-note">CPU is measured over half a second.</span></span></div></div>{{else}}
   {{with .Err}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
   {{with .Live.Apps}}
   <div class="data-table">
@@ -43,7 +44,8 @@
     </div>
   </div>
   {{else}}
-  <div class="card">{{template "empty" dict "Icon" "cpu" "Title" "Measuring" "Text" "Usage appears after the first measurement."}}</div>
+  <div class="card">{{template "empty" dict "Icon" "cpu" "Title" "No usage yet" "Text" "Usage appears after the first measurement."}}</div>
+  {{end}}
   {{end}}
 </div>
 {{end}}

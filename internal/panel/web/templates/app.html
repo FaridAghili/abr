@@ -9,15 +9,14 @@
 <div class="grid gap-6 xl:grid-cols-3">
   <div class="grid content-start gap-6 xl:col-span-2">
     <div hx-get="/apps/{{$name}}/live" hx-trigger="load, every 10s" hx-swap="innerHTML">
-      <div class="grid grid-cols-3 gap-3">{{range list "CPU" "Memory" "Processes"}}<div class="card kpi"><p class="kpi-label">{{.}}</p><p class="kpi-value text-muted">…</p></div>{{end}}</div>
+      <div class="grid grid-cols-3 gap-3" aria-busy="true">{{range list "CPU" "Memory" "Processes"}}<div class="card kpi"><p class="kpi-label">{{.}}</p><p class="kpi-value"><span class="skeleton"></span></p><p class="kpi-foot">Measuring…</p></div>{{end}}</div>
     </div>
     <div class="grid gap-4 md:grid-cols-2">
       {{range $d.Series}}{{template "chartcard" dict "Series" . "Since" $d.Since "Until" $d.Until}}{{end}}
     </div>
     <section aria-labelledby="status-title">
       <div class="mb-3 flex items-center justify-between"><h2 class="section-title" id="status-title">Status</h2><a class="btn btn-ghost btn-sm" href="/apps/{{$name}}/logs">{{icon "logs"}}Logs</a></div>
-      {{with $d.StatusErr}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
-      <div class="output">{{blocks $d.Status}}</div>
+      {{template "deferred" dict "URL" $d.StatusURL "Text" "Checking services…" "Hint" "Reads systemd, the certificate and the health check."}}
     </section>
   </div>
 

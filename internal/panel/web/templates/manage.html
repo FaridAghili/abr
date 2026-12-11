@@ -42,8 +42,8 @@
   </section>
 
   <section class="card" aria-labelledby="disk-title">
-    <div class="card-head"><div><h2 class="card-title" id="disk-title">Disk usage</h2><p class="card-sub">Project, releases, uploads and database.</p></div>{{if not $d.Disk}}<a class="btn btn-sm" href="/apps/{{$name}}/manage?disk=1#disk-title">{{icon "disk"}}Measure</a>{{end}}</div>
-    <div class="card-pad">{{if $d.Disk}}<div class="output">{{blocks $d.Disk}}</div>{{else}}<p class="text-sm text-muted">Measuring can take a few seconds on large apps.</p>{{end}}</div>
+    <div class="card-head"><div><h2 class="card-title" id="disk-title">Disk usage</h2><p class="card-sub">Project, releases, uploads and database.</p></div>{{if not $d.DiskURL}}<a class="btn btn-sm" href="/apps/{{$name}}/manage?disk=1#disk-title">{{icon "disk"}}Measure</a>{{end}}</div>
+    <div class="card-pad">{{with $d.DiskURL}}{{template "deferred" dict "URL" . "Text" "Measuring…" "Hint" "Large apps take longer."}}{{else}}<p class="text-sm text-muted">Measuring can take a few seconds on large apps.</p>{{end}}</div>
   </section>
 
   <section class="card" aria-labelledby="clear-title">

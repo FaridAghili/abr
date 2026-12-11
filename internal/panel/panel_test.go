@@ -265,9 +265,12 @@ func TestPagesRequireSignInAndRender(t *testing.T) {
 		"/apps/api", "/apps/api/live", "/apps/api/deployments", "/apps/api/errors", "/apps/api/errors?since=deploy&q=broke", "/apps/api/errors/abc123", "/apps/api/logs", "/apps/api/logs?type=application&lines=50",
 		"/apps/api/env", "/apps/api/env?setup=1", "/apps/api/settings", "/apps/api/database", "/apps/api/artisan", "/apps/api/autodeploy", "/apps/api/manage", "/apps/api/manage?disk=1",
 		"/apps/frontend", "/apps/frontend/settings", "/apps/portal/manage",
-		"/groups", "/jobs", "/server", "/settings", "/audit"}
+		"/groups", "/jobs", "/server", "/settings", "/audit",
+		// Slow sections that pages load after they show.
+		"/apps/api?part=status", "/apps/api/errors?part=list", "/apps/api/errors?since=deploy&q=broke&part=list", "/apps/api/errors/abc123?part=detail",
+		"/apps/api/logs?part=output", "/apps/api/manage?disk=1&part=disk", "/server/backups?hostkey=1&part=output", "/server/disk?refresh=1&part=output"}
 	for page := range serverPages {
-		pages = append(pages, "/server/"+page)
+		pages = append(pages, "/server/"+page, "/server/"+page+"?part=output")
 	}
 	for _, page := range pages {
 		w := p.do("GET", page, nil)
@@ -287,6 +290,45 @@ func TestPagesRequireSignInAndRender(t *testing.T) {
 	}
 	if w := p.do("GET", "/apps/api/logs", nil, "HX-Request", "true", "HX-Target", "log-output"); strings.Contains(w.Body.String(), "<html") || !strings.Contains(w.Body.String(), "output of logs api") {
 		t.Errorf("log refresh did not render only the output: %s", w.Body.String())
+	}
+}
+
+func TestSlowSectionsLoadAfterThePage(t *testing.T) {
+	p := newTestPanel(t)
+	for _, c := range []struct{ page, part, command, want string }{
+		{"/server/diagnostics", "output", "doctor", "output of doctor"},
+		{"/server/logs?type=history", "output", "logs", "output of logs --all --type=history"},
+		{"/apps/api", "status", "status", "output of status api"},
+		{"/apps/api/logs", "output", "logs", "output of logs api"},
+		{"/apps/api/errors/abc123", "detail", "errors", "output of errors api abc123"},
+	} {
+		p.backend.runs = nil
+		w := p.do("GET", c.page, nil)
+		body := w.Body.String()
+		if w.Code != 200 || len(p.backend.runs) != 0 {
+			t.Errorf("GET %s: %d, ran %v before showing the page", c.page, w.Code, p.backend.runs)
+		}
+		if !strings.Contains(body, "data-deferred") || !strings.Contains(body, "part="+c.part) {
+			t.Errorf("GET %s has no placeholder loading part=%s", c.page, c.part)
+		}
+		sep := "?"
+		if strings.Contains(c.page, "?") {
+			sep = "&"
+		}
+		w = p.do("GET", c.page+sep+"part="+c.part, nil, "HX-Request", "true")
+		body = w.Body.String()
+		if w.Code != 200 || strings.Contains(body, "<html") || !strings.Contains(body, c.want) {
+			t.Errorf("GET %s part %s: %d %s", c.page, c.part, w.Code, body)
+		}
+		if len(p.backend.runs) == 0 || p.backend.runs[0][0] != c.command {
+			t.Errorf("GET %s part %s ran %v, want %s", c.page, c.part, p.backend.runs, c.command)
+		}
+	}
+	// Overview and monitor measure usage after they show.
+	for _, page := range []string{"/", "/monitor"} {
+		if body := p.do("GET", page, nil).Body.String(); !strings.Contains(body, `hx-trigger="load`) {
+			t.Errorf("GET %s does not load its usage after showing", page)
+		}
 	}
 }
 

@@ -7,7 +7,7 @@
       <div class="meta mt-2">
         <span data-status class="badge {{if $j.Running}}badge-accent badge-live{{else if $j.OK}}badge-good{{else if $j.Interrupted}}badge-warn{{else}}badge-bad{{end}}">{{title $j.Status}}</span>
         <span>{{icon "clock"}}{{template "time" $j.Started}}</span>
-        <span>{{icon "wave"}}<span data-duration>{{if $j.Running}}running{{else}}{{dur ($j.Duration now)}}{{end}}</span></span>
+        <span>{{icon "wave"}}<span data-duration{{if $j.Running}} data-started="{{iso $j.Started}}"{{end}}>{{if $j.Running}}running {{since $j.Started}}{{else}}{{dur ($j.Duration now)}}{{end}}</span></span>
         <span>{{icon "user"}}{{if eq $j.Source "panel"}}{{$j.User}}{{else}}{{$j.Source}}{{end}}</span>
       </div>
     </div>
@@ -27,6 +27,7 @@
     {{blocks $d.Output}}
     {{if and $j.Running (not $d.Output)}}<p class="job-waiting flex items-center gap-2 text-sm text-muted"><span class="spinner"></span>Waiting for output…</p>{{end}}
   </div>
+  {{if $j.Running}}<p class="mt-3 flex items-center gap-2 text-sm text-muted" data-running role="status"><span class="spinner"></span><span data-running-text>Running…</span></p>{{end}}
   {{if and (not $j.Running) (not $d.Output)}}<p class="text-sm text-muted">The job printed nothing.</p>{{end}}
 </div>
 {{end}}

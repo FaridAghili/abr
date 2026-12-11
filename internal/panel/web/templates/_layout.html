@@ -68,6 +68,7 @@
   {{template "tab" dict "Href" "/more" "Icon" "more" "Label" "More" "On" (or (eq .Section "more") (eq .Section "settings") (eq .Section "monitor") (eq .Section "groups"))}}
 </nav>
 {{template "toast" .}}
+{{template "navwait"}}
 </body>
 </html>{{end}}
 
@@ -76,8 +77,12 @@
 <head>{{template "head" .}}</head>
 <body>
 <main class="auth-bg">{{template "content" .}}</main>
+{{template "navwait"}}
 </body>
 </html>{{end}}
+
+{{/* navwait shows that the next page is loading, for slow servers. */}}
+{{define "navwait"}}<div class="nav-progress" aria-hidden="true"></div><div class="nav-wait" role="status" aria-live="polite"><span class="spinner"></span><span data-nav-text>Loading…</span></div>{{end}}
 
 {{define "navlink"}}<a class="nav-link" href="{{.Href}}"{{if .On}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>{{end}}
 {{define "tab"}}<a class="tab-item" href="{{.Href}}"{{if .On}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>{{end}}

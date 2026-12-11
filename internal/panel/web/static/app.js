@@ -39,10 +39,46 @@
     });
   }
 
+  // Seconds as "8s" or "1m 05s".
+  const elapsed = (seconds) => seconds < 60 ? seconds + "s" : Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
+
+  // Navigation: a bar at the top shows the next page is loading, and after
+  // a few seconds a note says so, so a slow server does not look stuck.
+  let navTimer = 0;
+  const startNav = () => {
+    const root = document.documentElement;
+    root.dataset.navigating = "1";
+    clearInterval(navTimer);
+    const started = Date.now();
+    navTimer = setInterval(() => {
+      const s = Math.round((Date.now() - started) / 1000);
+      if (s < 3) return;
+      root.dataset.navigating = "slow";
+      const text = $("[data-nav-text]");
+      if (text) text.textContent = (s < 20 ? "Still loading… " : "The server is slow; still waiting… ") + elapsed(s);
+    }, 1000);
+  };
+  const stopNav = () => {
+    clearInterval(navTimer);
+    delete document.documentElement.dataset.navigating;
+  };
+  window.addEventListener("pageshow", stopNav);
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    if ((a.target && a.target !== "_self") || a.hasAttribute("download") || a.hasAttribute("hx-get")) return;
+    const url = new URL(a.href, location.href);
+    if (url.origin !== location.origin) return;
+    if (url.pathname === location.pathname && url.search === location.search && url.hash) return;
+    startNav();
+  });
+
   // Forms submit once; the button shows that work started.
   document.addEventListener("submit", (e) => {
     const form = e.target;
-    if (!(form instanceof HTMLFormElement) || form.method.toLowerCase() !== "post") return;
+    if (!(form instanceof HTMLFormElement) || e.defaultPrevented) return;
+    if (!form.matches("[hx-get], [hx-post]")) startNav();
+    if (form.method.toLowerCase() !== "post") return;
     if (form.dataset.submitted) {
       e.preventDefault();
       return;
@@ -129,7 +165,16 @@
     const output = $("[data-output]", el);
     const source = new EventSource(el.dataset.stream + "?offset=" + encodeURIComponent(el.dataset.offset || "0"));
     const pinned = () => output.scrollHeight - output.scrollTop - output.clientHeight < 80;
+    // Below the output: how long since the job last printed, so a quiet
+    // build step does not look stuck.
+    let lastOutput = Date.now();
+    const runningText = $("[data-running-text]", el);
+    const quiet = runningText && setInterval(() => {
+      const s = Math.round((Date.now() - lastOutput) / 1000);
+      runningText.textContent = s < 10 ? "Running…" : "Still running; no new output for " + elapsed(s) + ". Builds and backups can be quiet for minutes.";
+    }, 1000);
     source.addEventListener("output", (e) => {
+      lastOutput = Date.now();
       const stick = pinned() || window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
       // Text continues the last log block instead of starting a new one.
       const parts = document.createElement("template");
@@ -146,8 +191,17 @@
         window.scrollTo({ top: document.body.scrollHeight });
       }
     });
+    // The duration counts up while the job runs.
+    const duration = $("[data-duration][data-started]", el);
+    const started = duration ? new Date(duration.dataset.started) : null;
+    const clock = started && setInterval(() => {
+      duration.textContent = "running " + elapsed(Math.max(0, Math.round((Date.now() - started) / 1000)));
+    }, 1000);
     source.addEventListener("done", (e) => {
       source.close();
+      clearInterval(clock);
+      clearInterval(quiet);
+      $$("[data-running]", el).forEach((r) => (r.hidden = true));
       const result = JSON.parse(e.data);
       const status = $("[data-status]", el);
       if (status) {
@@ -170,6 +224,51 @@
       }
       document.title = (result.status === "succeeded" ? "✓ " : "✗ ") + document.title.replace(/^[✓✗] /, "");
     });
+  };
+
+  // Deferred sections load after the page: they count the seconds, say when
+  // a command takes unusually long, and offer to try again when it fails.
+  const deferred = (el) => {
+    const loading = $("[data-loading]", el);
+    const note = $("[data-elapsed]", el);
+    const failure = $("[data-deferred-error]", el);
+    const hint = note ? note.textContent : "";
+    let timer = 0;
+    const start = () => {
+      const started = Date.now();
+      el.setAttribute("aria-busy", "true");
+      clearInterval(timer);
+      timer = setInterval(() => {
+        if (!el.isConnected) return clearInterval(timer);
+        const s = Math.round((Date.now() - started) / 1000);
+        if (s < 2 || !note) return;
+        const text = s < 20 ? hint : s < 60 ? "Still working; this can take a minute on a busy server." : "This is taking unusually long. Keep waiting, or reload the page to start again.";
+        note.textContent = text + " · " + elapsed(s);
+      }, 1000);
+    };
+    const fail = (reason) => {
+      clearInterval(timer);
+      el.removeAttribute("aria-busy");
+      if (!failure) return;
+      loading.hidden = true;
+      $("[data-deferred-reason]", failure).textContent = reason;
+      failure.hidden = false;
+    };
+    el.addEventListener("htmx:responseError", (e) => {
+      const xhr = e.detail.xhr;
+      const text = (xhr.responseText || "").trim();
+      fail(text && text.length < 300 && !text.startsWith("<") ? text.charAt(0).toUpperCase() + text.slice(1) + "." : "The server answered with error " + xhr.status + ".");
+    });
+    el.addEventListener("htmx:sendError", () => fail("The server did not answer. Check the connection and try again."));
+    el.addEventListener("htmx:timeout", () => fail("The server took too long to answer."));
+    $("[data-retry]", el)?.addEventListener("click", () => {
+      failure.hidden = true;
+      loading.hidden = false;
+      if (note) note.textContent = hint;
+      start();
+      htmx.trigger(el, "retry");
+    });
+    start();
   };
 
   // Follow an app's journal while the page is open.
@@ -265,6 +364,21 @@
     }
   });
 
+  // Scrolling tabs start at the current one and fade where more tabs hide.
+  const tabStrip = (tabs) => {
+    const current = $('[aria-current="page"]', tabs);
+    if (current) tabs.scrollLeft = current.offsetLeft - (tabs.clientWidth - current.offsetWidth) / 2;
+    const edges = () => {
+      const start = tabs.scrollLeft > 4;
+      const end = tabs.scrollLeft + tabs.clientWidth < tabs.scrollWidth - 4;
+      if (start || end) tabs.dataset.more = start && end ? "both" : start ? "start" : "end";
+      else delete tabs.dataset.more;
+    };
+    tabs.addEventListener("scroll", edges, { passive: true });
+    window.addEventListener("resize", edges);
+    edges();
+  };
+
   // Each element is set up once, also when htmx loads the page again.
   const each = (selector, root, fn) => {
     const found = $$(selector, root);
@@ -279,6 +393,8 @@
     localTimes(root);
     each("[data-show-when]", root, (el) => toggles(el));
     each("[data-stream]", root, streamJob);
+    each("[data-deferred]", root, deferred);
+    each(".tabs", root, tabStrip);
     each("[data-follow]", root, followLogs);
     each("svg.chart", root, chart);
     each("[data-autoclose]", root, (t) => setTimeout(() => t.remove(), 5000));
