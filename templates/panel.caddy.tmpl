@@ -1,0 +1,35 @@
+# Managed by abr; edit the source template instead.
+# The web panel; the panel sets its own Content-Security-Policy.
+{{.Domain}} {
+    header {
+        -Server
+        -Via
+        Strict-Transport-Security "max-age=15768000"
+        X-Frame-Options "DENY"
+        X-Content-Type-Options "nosniff"
+        Referrer-Policy "same-origin"
+    }
+    encode {
+        zstd
+        gzip
+        # Not text/event-stream: streamed job output and logs must reach the
+        # browser at once. One value per line; the values are alternatives.
+        match {
+            header Content-Type text/html*
+            header Content-Type text/css*
+            header Content-Type text/javascript*
+            header Content-Type application/json*
+            header Content-Type image/svg+xml*
+        }
+    }
+    reverse_proxy unix/{{.Socket}} {
+        flush_interval -1
+    }
+}
+http://{{.Domain}} {
+    header {
+        -Server
+        -Via
+    }
+    redir https://{host}{uri} 308
+}

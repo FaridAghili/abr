@@ -175,53 +175,9 @@ func (h Host) ensureBackupTimer() error {
 		h.say("Would install and enable the hourly abr-backup.timer for scheduled app backups")
 		return nil
 	}
-	binary, err := os.Executable()
-	if err == nil {
-		binary, err = filepath.EvalSymlinks(binary)
-	}
+	changed, err := h.installUnits([][2]string{{"backup.service.tmpl", "/etc/systemd/system/abr-backup.service"}, {"backup.timer.tmpl", "/etc/systemd/system/abr-backup.timer"}})
 	if err != nil {
 		return err
-	}
-	data := map[string]string{"Binary": binary}
-	for name, value := range map[string]string{"Config": h.Manager.ConfigPath, "StateDir": h.Manager.StateDir, "TemplatesDir": h.TemplatesDir, "AppsDir": h.AppsDir} {
-		if data[name], err = filepath.Abs(value); err != nil {
-			return err
-		}
-	}
-	changed := false
-	for _, unit := range []struct{ source, target string }{{"backup.service.tmpl", "/etc/systemd/system/abr-backup.service"}, {"backup.timer.tmpl", "/etc/systemd/system/abr-backup.timer"}} {
-		t, err := template.New(unit.source).Option("missingkey=error").Funcs(template.FuncMap{
-			"unit": func(s string) (string, error) {
-				if strings.ContainsAny(s, "\x00\r\n") {
-					return "", fmt.Errorf("unsupported characters in systemd path")
-				}
-				return strconv.Quote(strings.ReplaceAll(s, "%", "%%")), nil
-			},
-		}).ParseFiles(filepath.Join(h.TemplatesDir, unit.source))
-		if err != nil {
-			return err
-		}
-		var rendered bytes.Buffer
-		if err := t.Execute(&rendered, data); err != nil {
-			return err
-		}
-		if !managed(rendered.Bytes()) {
-			return fmt.Errorf("%s must start with the abr managed marker", unit.source)
-		}
-		old, err := h.read(unit.target)
-		if err == nil && !managed(old) {
-			return fmt.Errorf("refusing to replace unmanaged unit %s", unit.target)
-		}
-		if err != nil && !os.IsNotExist(err) {
-			return err
-		}
-		if bytes.Equal(old, rendered.Bytes()) {
-			continue
-		}
-		if err := h.write(unit.target, rendered.Bytes(), 0644); err != nil {
-			return err
-		}
-		changed = true
 	}
 	if changed {
 		if err := h.command("systemctl", "daemon-reload"); err != nil {
@@ -229,4 +185,60 @@ func (h Host) ensureBackupTimer() error {
 		}
 	}
 	return h.command("systemctl", "enable", "--now", "abr-backup.timer")
+}
+
+// installUnits renders systemd units that run this executable with the
+// current paths, as pairs of template and target. It reports whether any
+// unit changed, which then needs systemctl daemon-reload.
+func (h Host) installUnits(units [][2]string) (bool, error) {
+	binary, err := os.Executable()
+	if err == nil {
+		binary, err = filepath.EvalSymlinks(binary)
+	}
+	if err != nil {
+		return false, err
+	}
+	data := map[string]string{"Binary": binary}
+	for name, value := range map[string]string{"Config": h.Manager.ConfigPath, "StateDir": h.Manager.StateDir, "TemplatesDir": h.TemplatesDir, "AppsDir": h.AppsDir} {
+		if data[name], err = filepath.Abs(value); err != nil {
+			return false, err
+		}
+	}
+	changed := false
+	for _, unit := range units {
+		source, target := unit[0], unit[1]
+		t, err := template.New(source).Option("missingkey=error").Funcs(template.FuncMap{
+			"unit": func(s string) (string, error) {
+				if strings.ContainsAny(s, "\x00\r\n") {
+					return "", fmt.Errorf("unsupported characters in systemd path")
+				}
+				return strconv.Quote(strings.ReplaceAll(s, "%", "%%")), nil
+			},
+		}).ParseFiles(filepath.Join(h.TemplatesDir, source))
+		if err != nil {
+			return false, err
+		}
+		var rendered bytes.Buffer
+		if err := t.Execute(&rendered, data); err != nil {
+			return false, err
+		}
+		if !managed(rendered.Bytes()) {
+			return false, fmt.Errorf("%s must start with the abr managed marker", source)
+		}
+		old, err := h.read(target)
+		if err == nil && !managed(old) {
+			return false, fmt.Errorf("refusing to replace unmanaged unit %s", target)
+		}
+		if err != nil && !os.IsNotExist(err) {
+			return false, err
+		}
+		if bytes.Equal(old, rendered.Bytes()) {
+			continue
+		}
+		if err := h.write(target, rendered.Bytes(), 0644); err != nil {
+			return false, err
+		}
+		changed = true
+	}
+	return changed, nil
 }

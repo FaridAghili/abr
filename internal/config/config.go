@@ -20,6 +20,13 @@ type Config struct {
 	Ports  Range   `toml:"ports"`
 	Apps   []App   `toml:"apps"`
 	Groups []Group `toml:"groups,omitempty"`
+	Panel  Panel   `toml:"panel,omitempty"`
+}
+
+// Panel is the web panel's public address. Caddy serves it over HTTPS; an
+// empty domain means the panel is not enabled.
+type Panel struct {
+	Domain string `toml:"domain,omitempty"`
 }
 
 type Range struct {
@@ -190,6 +197,15 @@ func (c Config) Validate() error {
 			domains[d] = a.Name
 		}
 	}
+	if c.Panel.Domain != "" {
+		d := c.Panel.Domain
+		if err := ValidatePanelDomain(d); err != nil {
+			return err
+		}
+		if owner, ok := domains[d]; ok {
+			return fmt.Errorf("panel domain %q is already used by app %q", d, owner)
+		}
+	}
 	if err := c.validateGroups(names); err != nil {
 		return err
 	}
@@ -267,6 +283,14 @@ func (a App) Validate() error {
 		}
 	default:
 		return fmt.Errorf("type must be laravel or nuxt")
+	}
+	return nil
+}
+
+// ValidatePanelDomain checks the web panel's domain before it is saved.
+func ValidatePanelDomain(d string) error {
+	if !validDomain(d) || strings.ToLower(d) != d {
+		return fmt.Errorf("panel: domain must be a lowercase host name such as panel.example.com")
 	}
 	return nil
 }

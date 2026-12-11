@@ -66,6 +66,10 @@ domain = "www.example.com"
 # Canonical preference is stored as the domain and its explicit redirect aliases.
 aliases = ["example.com"]
 
+# The web panel's own domain; abr panel enable --domain sets it.
+# [panel]
+# domain = "panel.example.com"
+
 # Groups deploy related apps one at a time in this order and stop at the first
 # failure: abr deploy --group site. Deleting a group keeps its apps.
 [[groups]]

@@ -55,7 +55,7 @@ Commands:
   doctor           Check configuration, reservations and app TCP listener ownership
   update           Upgrade apt packages, stable Caddy, Composer, global npm tools, Oh My Zsh and shell plugins
   setup            Install shared VPS packages, Caddy, Node 26, Redis, RoadRunner and Zsh for root and the SSH admin
-                   Prompts for VPS name; --hostname NAME is scriptable
+                   Prompts for VPS name; --hostname NAME is scriptable; --panel-domain HOST adds the web panel
   git setup        Create/reuse one VPS GitHub SSH key (--key imports an existing key)
   composer auth    Save shared private-package credentials; prompts for email/token
                    --host HOST --username USER --password-stdin is scriptable
@@ -126,6 +126,10 @@ Commands:
                    Set the groups APP belongs to; it deploys last in groups it joins
   artisan APP [COMMAND...]  Run Artisan as the Laravel app user (flags pass through)
   shell APP        Open a Laravel app shell; artisan cache:clear; exit to return
+  panel enable --domain HOST
+                   Serve the web panel at its own HTTPS domain and print a sign-in setup link
+  panel status | reset | disable [--purge --yes]
+                   Show the panel, issue a new setup link, or stop and remove it
 
 Paths: --config /etc/abr/config.toml --state-dir /var/lib/abr
        --templates-dir /etc/abr/templates --apps-dir /srv/apps
@@ -153,6 +157,9 @@ func run(args []string, out, stderr io.Writer) error {
 		return nil
 	}
 	command, args := args[0], args[1:]
+	if command == "panel" {
+		return runPanel(args, m, h, out, stderr)
+	}
 	h.Activity = commandActivity(command, args)
 	if command == "config" {
 		if len(args) == 0 || (args[0] != "validate" && args[0] != "example") {
@@ -319,6 +326,7 @@ func run(args []string, out, stderr io.Writer) error {
 		fs.BoolVar(&setup.NoFirewall, "no-firewall", false, "leave firewall unchanged")
 		fs.BoolVar(&setup.NoRedis, "no-redis", false, "skip Redis server")
 		fs.BoolVar(&setup.NoImages, "no-images", false, "skip image-processing utilities")
+		fs.StringVar(&setup.PanelDomain, "panel-domain", "", "also serve the web panel at this domain, such as panel.example.com")
 	case "database backup":
 		fs.BoolVar(&backupAll, "all", false, "export all registered managed databases")
 		fs.StringVar(&backupDirectory, "output-dir", "", "private backup directory (required)")
@@ -738,12 +746,24 @@ func run(args []string, out, stderr io.Writer) error {
 	case "doctor":
 		return h.Doctor()
 	case "setup":
+		if setup.PanelDomain != "" {
+			setup.PanelDomain = strings.ToLower(setup.PanelDomain)
+			if err := config.ValidatePanelDomain(setup.PanelDomain); err != nil {
+				return err
+			}
+		}
 		name, err := setupHostname(os.Stdin, stderr, setup.Hostname, terminalAvailable(out))
 		if err != nil {
 			return err
 		}
 		setup.Hostname = name
-		return h.Setup(setup)
+		if err := h.Setup(setup); err != nil {
+			return err
+		}
+		if setup.PanelDomain != "" {
+			return printSetupLink(out, m.StateDir, setup.PanelDomain, h.DryRun, false)
+		}
+		return nil
 	case "update":
 		return h.Update()
 	case "database backup":

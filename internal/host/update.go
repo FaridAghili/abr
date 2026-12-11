@@ -68,6 +68,9 @@ func (h Host) Update() error {
 		if err := h.updateShell(); err != nil {
 			return err
 		}
+		if err := h.refreshPanel(); err != nil {
+			return fmt.Errorf("web panel: %w", err)
+		}
 		if h.DryRun {
 			h.say("Server update preview complete; no commands executed or files changed")
 		} else {

@@ -1,0 +1,82 @@
+{{define "content"}}{{$d := .Data}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/apps">Apps</a>{{icon "right"}}<a href="/apps/new">Add an app</a>{{icon "right"}}<span>Settings</span></nav>
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{{if $d.Name}}Settings for {{$d.Name}}{{else}}Register a project{{end}}</h1>
+    <p class="page-sub">Choose how the app is served. You can change everything later.</p>
+  </div>
+</div>
+<ol class="steps mb-6" aria-label="Steps">
+  <li class="done flex items-center gap-2"><span class="step-num">{{icon "check"}}</span>Clone</li><li aria-hidden="true">{{icon "right"}}</li>
+  <li class="current flex items-center gap-2"><span class="step-num">2</span>Settings</li><li aria-hidden="true">{{icon "right"}}</li>
+  <li class="flex items-center gap-2"><span class="step-num">3</span>.env</li><li aria-hidden="true">{{icon "right"}}</li>
+  <li class="flex items-center gap-2"><span class="step-num">4</span>Deploy</li>
+</ol>
+
+{{if not $d.Name}}
+<form class="card card-pad max-w-2xl" method="get" action="/apps/new/register">
+  {{template "input" dict "Name" "name" "Label" "App name" "Help" "The folder name of a project already under /srv/apps." "Example" "shop" "Required" true "Pattern" "[a-z][a-z0-9-]{0,30}"}}
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Continue{{icon "right"}}</button></div>
+</form>
+{{else if not $d.Exists}}
+<div class="card card-pad max-w-2xl">
+  <div class="alert alert-warn">{{icon "alert"}}<span class="alert-body">There is no project at <code>{{$d.Directory}}</code>. Clone it first.</span></div>
+  <div class="form-actions"><a class="btn btn-primary" href="/apps/new">{{icon "git"}}Clone a repository</a></div>
+</div>
+{{else}}
+<form class="card card-pad max-w-3xl" method="post" action="/apps/new/register">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <input type="hidden" name="name" value="{{$d.Name}}">
+  <fieldset class="field">
+    <legend class="label mb-1.5">Framework</legend>
+    <div class="choices choices-2">
+      <label class="choice"><input type="radio" name="type" value="laravel"{{if ne $d.Detected "nuxt"}} checked{{end}}><span><span class="choice-title block">Laravel</span><span class="choice-help">PHP with PHP-FPM or Octane, queue workers and a database.</span></span></label>
+      <label class="choice"><input type="radio" name="type" value="nuxt"{{if eq $d.Detected "nuxt"}} checked{{end}}><span><span class="choice-title block">Nuxt</span><span class="choice-help">A Node.js server built with npm.</span></span></label>
+    </div>
+    <p class="hint">{{with $d.Detected}}Detected {{title .}} in {{$d.Directory}}.{{else}}Could not detect the framework; choose it.{{end}}</p>
+  </fieldset>
+  {{template "input" dict "Name" "domain" "Label" "Domain" "Help" "Point its DNS to this server first; Caddy gets the HTTPS certificate." "Example" "shop.example.com" "Required" true}}
+
+  <div class="mt-5 grid gap-4" data-show-when="type=laravel">
+    <fieldset class="field">
+      <legend class="label mb-1.5">Web server</legend>
+      <div class="choices choices-2">
+        <label class="choice"><input type="radio" name="driver" value="fpm" checked><span><span class="choice-title block">PHP-FPM</span><span class="choice-help">Works with every Laravel app.</span></span></label>
+        <label class="choice"><input type="radio" name="driver" value="octane"><span><span class="choice-title block">Octane</span><span class="choice-help">Faster; needs laravel/octane with RoadRunner.</span></span></label>
+      </div>
+    </fieldset>
+    <label class="switch"><span><span class="label block">Database</span><span class="hint">Create a MySQL database and user, and write them to .env.</span></span><input type="checkbox" name="database" value="on" checked></label>
+  </div>
+
+  <details class="advanced mt-6">
+    <summary>{{icon "right"}}Advanced settings <span class="font-normal text-muted">(optional)</span></summary>
+    <div class="advanced-body">
+      {{template "input" dict "Name" "aliases" "Label" "Other domains" "Help" "Domains that redirect to the main domain, separated by spaces." "Example" "www.shop.example.com" "Optional" true}}
+      <div class="field">
+        <label class="label" for="canonical">Main host <span class="optional">(optional)</span></label>
+        <select class="select" id="canonical" name="canonical" aria-describedby="canonical-help">
+          <option value="">As entered</option>
+          <option value="www">Always www</option>
+          <option value="non-www">Never www</option>
+        </select>
+        <p class="hint" id="canonical-help">Which of the domain with and without www visitors end up on. Example: <code>Never www</code></p>
+      </div>
+      {{template "input" dict "Name" "health" "Label" "Health check path" "Help" "A path that answers 200 when the app works; deployments check it before switching." "Example" "/up" "Optional" true}}
+      <div data-show-when="type=laravel">
+        <div class="field mt-4.5">
+          <span class="label">Components</span>
+          <div class="choices choices-3">
+            <label class="choice"><input type="checkbox" name="components" value="scheduler"><span><span class="choice-title block">Scheduler</span><span class="choice-help">Runs schedule:work.</span></span></label>
+            <label class="choice"><input type="checkbox" name="components" value="nightwatch"><span><span class="choice-title block">Nightwatch</span><span class="choice-help">Runs the Nightwatch agent.</span></span></label>
+            <label class="choice"><input type="checkbox" name="components" value="inertia-ssr"><span><span class="choice-title block">Inertia SSR</span><span class="choice-help">Server-side rendering.</span></span></label>
+          </div>
+        </div>
+        {{template "input" dict "Name" "queue" "Label" "Queue workers" "Help" "How many queue:work processes run; 0 runs none." "Example" "1" "Type" "number" "Min" "0" "Max" "32" "Inputmode" "numeric" "Optional" true}}
+        {{template "input" dict "Name" "reverb" "Label" "Reverb domain" "Help" "Runs Laravel Reverb for WebSockets on its own domain." "Example" "ws.shop.example.com" "Optional" true}}
+      </div>
+    </div>
+  </details>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">Save and continue{{icon "right"}}</button></div>
+</form>
+{{end}}
+{{end}}

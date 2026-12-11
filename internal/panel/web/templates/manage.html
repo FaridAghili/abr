@@ -1,0 +1,103 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}{{$csrf := .CSRF}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+
+<div class="grid gap-6 lg:grid-cols-2">
+  <section class="card" aria-labelledby="info-title">
+    <div class="card-head"><h2 class="card-title" id="info-title">Where things are</h2></div>
+    <dl class="kbd-list grid gap-3 card-pad">
+      {{range $d.Info}}<div><dt>{{index . 0}}</dt><dd class="font-mono text-sm">{{index . 1}}</dd></div>{{end}}
+    </dl>
+  </section>
+
+  <section class="card" aria-labelledby="svc-title">
+    <div class="card-head"><div><h2 class="card-title" id="svc-title">Services</h2><p class="card-sub">{{if $v.Services.Enabled}}Start at boot and after deployments.{{else if $v.Services.Installed}}Disabled: stopped and not started at boot.{{else}}Installed on the first deployment.{{end}}</p></div>{{template "state" $v.State}}</div>
+    <div class="card-pad">
+      {{with $v.Services.Units}}<ul class="mb-4 grid gap-1.5 text-sm">{{range .}}<li class="flex items-center gap-2"><span class="dot {{if eq .Active "active"}}dot-good{{else if eq .Active "failed"}}dot-bad{{else}}dot-warn{{end}}"></span><span class="min-w-0 flex-1 truncate font-mono text-xs">{{.Name}}</span><span class="text-xs text-muted">{{.Active}} · {{.Sub}}</span></li>{{end}}</ul>{{end}}
+      <div class="btn-group">
+        {{if $v.Services.Enabled}}
+        <button type="button" class="btn" command="show-modal" commandfor="disable-dialog">{{icon "stop"}}Disable</button>
+        {{else if $v.Services.Installed}}
+        <form method="post" action="/apps/{{$name}}/action/enable"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn btn-primary">{{icon "play"}}Enable</button></form>
+        {{end}}
+        <button type="button" class="btn" command="show-modal" commandfor="restart-dialog">{{icon "restart"}}Restart</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="groups-title">
+    <form method="post" action="/apps/{{$name}}/action/groups">
+      <input type="hidden" name="_csrf" value="{{$csrf}}">
+      <div class="card-head"><div><h2 class="card-title" id="groups-title">Groups</h2><p class="card-sub">Deploy and restart related apps together.</p></div></div>
+      <div class="card-pad">
+        {{if $d.AllGroups}}
+        <div class="choices choices-2">{{range $d.AllGroups}}<label class="choice"><input type="checkbox" name="groups" value="{{.}}"{{if has $v.Groups .}} checked{{end}}><span class="choice-title">{{.}}</span></label>{{end}}</div>
+        <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">Save groups</button><a class="btn btn-ghost" href="/groups">Manage groups</a></div>
+        {{else}}
+        <p class="text-sm text-muted">No groups yet.</p>
+        <a class="btn btn-sm mt-3" href="/groups">{{icon "plus"}}Create a group</a>
+        {{end}}
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="disk-title">
+    <div class="card-head"><div><h2 class="card-title" id="disk-title">Disk usage</h2><p class="card-sub">Project, releases, uploads and database.</p></div>{{if not $d.Disk}}<a class="btn btn-sm" href="/apps/{{$name}}/manage?disk=1#disk-title">{{icon "disk"}}Measure</a>{{end}}</div>
+    <div class="card-pad">{{if $d.Disk}}<div class="output">{{blocks $d.Disk}}</div>{{else}}<p class="text-sm text-muted">Measuring can take a few seconds on large apps.</p>{{end}}</div>
+  </section>
+
+  <section class="card" aria-labelledby="clear-title">
+    <form method="post" action="/apps/{{$name}}/action/clear-logs">
+      <input type="hidden" name="_csrf" value="{{$csrf}}">
+      <div class="card-head"><div><h2 class="card-title" id="clear-title">Clear logs</h2><p class="card-sub">Empty log files to free space; the journal is kept.</p></div></div>
+      <div class="card-pad">
+        <div class="field">
+          <label class="label" for="clear-type">Logs</label>
+          <select class="select" id="clear-type" name="type">
+            <option value="all">Application and deployment logs</option>
+            {{if eq $v.App.Type "laravel"}}<option value="application">Application logs only</option>{{end}}
+            <option value="deployment">Deployment logs only</option>
+          </select>
+          <p class="hint">Error groups start over after clearing. Example: <code>Application logs only</code></p>
+        </div>
+        <div class="form-actions mt-5!"><button class="btn" type="submit">{{icon "trash"}}Clear</button></div>
+      </div>
+    </form>
+  </section>
+
+  <section class="card danger-zone" aria-labelledby="remove-title">
+    <div class="card-head"><div><h2 class="card-title text-bad" id="remove-title">Remove {{$name}}</h2><p class="card-sub">Stops the app and removes its services and Caddy site.</p></div></div>
+    <div class="card-pad">
+      <p class="text-sm text-ink-2">The project, .env, uploads and database are kept unless you delete them permanently.</p>
+      <button type="button" class="btn btn-danger mt-4" command="show-modal" commandfor="remove-dialog">{{icon "trash"}}Remove…</button>
+    </div>
+  </section>
+</div>
+
+{{template "confirm" dict "ID" "disable-dialog" "Title" (print "Disable " $name) "Text" "Stop its services and keep them from starting at boot. The site answers with an error until you enable it." "Action" (print "/apps/" $name "/action/disable") "Button" "Disable" "Danger" true "CSRF" $csrf}}
+
+<dialog class="modal" id="remove-dialog" aria-labelledby="remove-dialog-title" closedby="any">
+  <form method="post" action="/apps/{{$name}}/action/remove">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="modal-body">
+      <h1 class="modal-title" id="remove-dialog-title">Remove {{$name}}</h1>
+      <p class="modal-text">Stops the app and removes its services, Caddy site and settings from Abr.</p>
+      <div class="choices mt-4">
+        <label class="choice"><input type="radio" name="purge" value="off" checked><span><span class="choice-title block">Keep data</span><span class="choice-help">Keep the project, .env, uploads and database to register again later.</span></span></label>
+        <label class="choice"><input type="radio" name="purge" value="on"><span><span class="choice-title block text-bad">Delete permanently</span><span class="choice-help">Also delete the project, its database and its user. This cannot be undone.</span></span></label>
+      </div>
+      <div class="mt-4" data-show-when="purge=on">
+        <div class="field">
+          <label class="label" for="remove-confirm">Type <code>{{$name}}</code> to confirm</label>
+          <input class="input" id="remove-confirm" name="confirm" type="text" autocomplete="off" autocapitalize="none" spellcheck="false">
+        </div>
+        {{template "code-input" dict "ID" "remove-code" "Help" "The code from your authenticator confirms the deletion."}}
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="remove-dialog" autofocus>Cancel</button>
+      <button type="submit" class="btn btn-danger">{{icon "trash"}}Remove</button>
+    </div>
+  </form>
+</dialog>
+{{end}}

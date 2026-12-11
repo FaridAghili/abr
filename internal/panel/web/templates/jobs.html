@@ -1,0 +1,30 @@
+{{define "content"}}{{$jobs := .Data}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Jobs</h1>
+    <p class="page-sub">Work started from the panel, a webhook or polling. Jobs keep running when you close the page.</p>
+  </div>
+</div>
+{{if $jobs}}
+<div class="data-table">
+  <div class="data-table-scroll">
+    <table>
+      <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col" class="num">Took</th><th scope="col">By</th></tr></thead>
+      <tbody>
+        {{range $jobs}}
+        <tr>
+          <th scope="row" class="row-head"><a class="hover:underline" href="/jobs/{{.ID}}">{{.Title}}</a>{{with .App}} <a class="ml-1 text-xs font-normal text-muted hover:underline" href="/apps/{{.}}">{{.}}</a>{{end}}</th>
+          <td data-label="Status">{{template "jobstate" .}}</td>
+          <td data-label="Started">{{template "time" .Started}}</td>
+          <td data-label="Took" class="num">{{if .Running}}{{since .Started}}{{else}}{{dur (.Duration now)}}{{end}}</td>
+          <td data-label="By" class="cell-muted">{{if eq .Source "panel"}}{{.User}}{{else}}{{.Source}}{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{else}}
+<div class="card">{{template "empty" dict "Icon" "jobs" "Title" "No jobs yet" "Text" "Deployments, backups, setup and other work you start here run as jobs with live output."}}</div>
+{{end}}
+{{end}}

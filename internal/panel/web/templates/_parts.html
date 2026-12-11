@@ -1,0 +1,29 @@
+{{/* Shared parts used by several pages. */}}
+{{define "chartcard"}}{{$s := .Series}}
+<section class="card card-pad">
+  <div class="flex items-baseline justify-between gap-3">
+    <h3 class="card-title">{{$s.Label}}</h3>
+    {{if $s.Points}}<p class="text-xs text-muted tabular">{{if eq $s.Unit "B"}}avg {{bytesf $s.Average}} · peak {{bytesf $s.Peak}}{{else}}avg {{num $s.Average}}{{$s.Unit}} · peak {{num $s.Peak}}{{$s.Unit}}{{end}}</p>{{end}}
+  </div>
+  {{if $s.Points}}
+  <p class="kpi-value mt-1!">{{if eq $s.Unit "B"}}{{bytesf $s.Latest}}{{else}}{{num $s.Latest}}<span class="text-base font-medium text-muted">{{$s.Unit}}</span>{{end}}</p>
+  <div class="chart-wrap mt-3">{{chart $s .Since .Until}}</div>
+  <div class="chart-axis">{{template "time" .Since}}{{template "time" .Until}}</div>
+  {{else}}
+  <p class="py-10 text-center text-sm text-muted">No samples in this range yet. The panel records one every minute.</p>
+  {{end}}
+</section>
+{{end}}
+
+
+{{define "deployrow"}}
+<li class="flex items-start gap-3 px-5 py-3">
+  <span class="dot mt-2 {{if .Success}}dot-good{{else}}dot-bad{{end}}"></span>
+  <div class="min-w-0 flex-1">
+    <p class="text-sm font-medium">{{if .Rollback}}Rollback{{else}}Deployment{{end}}{{with .Commit}} <code class="font-normal text-muted">{{short .}}</code>{{end}}</p>
+    <p class="text-xs text-muted">{{template "time" .Started}}{{with .Duration}} · {{dur .}}{{end}}</p>
+    {{with .Error}}<p class="mt-1 text-xs text-bad">{{first .}}</p>{{end}}
+  </div>
+  {{if .Success}}<span class="badge badge-good">OK</span>{{else}}<span class="badge badge-bad">Failed</span>{{end}}
+</li>
+{{end}}

@@ -151,6 +151,37 @@ shows one with its full message, cause and stack trace, with framework frames
 collapsed. In the menu, **Read logs → Laravel errors** lists them to search
 and open. It reads the newest 64 MB of logs per app.
 
+## Web panel
+
+The web panel shows what the menu does in a browser, on a phone too: apps and
+their state, live CPU and memory with 7 days of charts, deployments, releases,
+grouped Laravel errors and logs. It adds apps, edits `.env` and settings,
+deploys, rolls back, runs one Artisan command, backs up and restores, sets up
+and updates the server. Every action runs as an `abr` command with live output
+that keeps running when you close the page, and goes into an audit log.
+
+```sh
+sudo abr panel enable --domain panel.example.com
+```
+
+Point the domain's DNS here first. Caddy serves it over HTTPS; the panel itself
+listens only on a local socket. Open the printed link within an hour to choose a
+username, a password of at least 12 characters and an authenticator app.
+Removing an app, restoring, importing SQL and setup also ask for an
+authenticator code. Fail2ban bans addresses that keep failing to sign in.
+`sudo abr panel reset` prints a new setup link, for example after losing the
+authenticator; `sudo abr panel disable` removes the panel and keeps its data,
+`--purge --yes` also deletes it. You can also enable it with
+`abr setup --panel-domain`, or in **Server & credentials → Web panel**.
+
+In **Settings**, a Telegram bot sends alerts for failed deployments and
+services, new Laravel errors, failed backups, low disk space and sign-ins from
+new addresses. Where Telegram is blocked, enter a proxy such as
+`socks5h://127.0.0.1:1080`. Each app's **Push to deploy** tab can deploy new
+commits of its branch: through a GitHub webhook, by checking GitHub every few
+minutes, or both. Both are off until you turn them on, and each commit deploys
+once, so a failed or rolled-back deployment is not retried.
+
 ## Everyday commands
 
 | Task | Command |

@@ -1,0 +1,318 @@
+{{define "content"}}{{$d := .Data}}
+{{if $d.Page}}<nav class="crumbs" aria-label="Breadcrumb"><a href="/server">Server</a>{{icon "right"}}<span>{{.Title}}</span></nav>{{end}}
+{{if eq $d.Page ""}}{{template "server-index" .}}
+{{else if eq $d.Page "setup"}}{{template "server-setup" .}}
+{{else if eq $d.Page "update"}}{{template "server-update" .}}
+{{else if eq $d.Page "backups"}}{{template "server-backups" .}}
+{{else if eq $d.Page "restore"}}{{template "server-restore" .}}
+{{else if eq $d.Page "credentials"}}{{template "server-credentials" .}}
+{{else if eq $d.Page "diagnostics"}}{{template "server-diagnostics" .}}
+{{else if eq $d.Page "disk"}}{{template "server-disk" .}}
+{{else if eq $d.Page "logs"}}{{template "server-logs" .}}
+{{else if eq $d.Page "errors"}}{{template "server-errors" .}}
+{{else if eq $d.Page "deploy"}}{{template "server-deploy" .}}
+{{end}}
+{{end}}
+
+{{define "output-of"}}
+{{with .Err}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+{{with .Output}}<div class="output">{{blocks .}}</div>{{end}}
+{{end}}
+
+{{define "server-index"}}
+<div class="page-head">
+  <div><h1 class="page-title">Server</h1><p class="page-sub">{{.Host}} · Ubuntu with Caddy, PHP, Node.js, MySQL and Redis</p></div>
+  <div class="btn-group"><a class="btn btn-primary" href="/server/update">{{icon "refresh"}}Update</a></div>
+</div>
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  {{template "tile" dict "Href" "/server/setup" "Icon" "tools" "Title" "Set up" "Text" "Install and configure packages, firewall and runtimes"}}
+  {{template "tile" dict "Href" "/server/update" "Icon" "refresh" "Title" "Update" "Text" "Upgrade packages and runtimes, refresh services"}}
+  {{template "tile" dict "Href" "/server/backups" "Icon" "backup" "Title" "Backups" "Text" "Back up apps, schedules and the backup server"}}
+  {{template "tile" dict "Href" "/server/restore" "Icon" "rollback" "Title" "Restore" "Text" "Restore an app or the whole server from an archive"}}
+  {{template "tile" dict "Href" "/server/credentials" "Icon" "key" "Title" "Credentials" "Text" "GitHub key, MySQL and Redis, Composer"}}
+  {{template "tile" dict "Href" "/server/diagnostics" "Icon" "shield" "Title" "Diagnostics" "Text" "Check the server, ports and configuration"}}
+  {{template "tile" dict "Href" "/server/disk" "Icon" "disk" "Title" "Disk usage" "Text" "Space per filesystem and per app"}}
+  {{template "tile" dict "Href" "/server/logs" "Icon" "logs" "Title" "Logs" "Text" "Recent logs of every app"}}
+  {{template "tile" dict "Href" "/server/errors" "Icon" "bug" "Title" "Errors" "Text" "Laravel errors across all apps"}}
+  {{template "tile" dict "Href" "/server/deploy" "Icon" "deploy" "Title" "Deploy all" "Text" "Deploy every app, one after another"}}
+  {{template "tile" dict "Href" "/monitor" "Icon" "monitor" "Title" "Monitor" "Text" "CPU, memory, load and disk over 7 days"}}
+  {{template "tile" dict "Href" "/audit" "Icon" "shield" "Title" "Audit log" "Text" "Everything done in the panel"}}
+</div>
+{{end}}
+
+{{define "tile"}}<a class="card app-card" href="{{.Href}}"><div class="flex items-center gap-3"><span class="grid size-9 place-items-center rounded-lg bg-surface-2 text-ink-2">{{icon .Icon}}</span><span class="min-w-0 flex-1"><span class="block font-semibold">{{.Title}}</span><span class="block text-sm text-muted">{{.Text}}</span></span>{{icon "right"}}</div></a>{{end}}
+
+{{define "server-setup"}}{{$s := .Data.Setup}}
+<div class="page-head"><div><h1 class="page-title">Set up the server</h1><p class="page-sub">Installs Caddy, PHP, Node.js, MySQL, Redis, Fail2ban and the firewall. Safe to run again.</p></div></div>
+<form class="card card-pad max-w-3xl" method="post" action="/server/action/setup">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  {{template "input" dict "Name" "hostname" "Label" "Server name" "Help" "A short name for this VPS, used as its hostname." "Example" "web-1" "Value" (index $s "Hostname") "Required" true}}
+  <details class="advanced mt-5">
+    <summary>{{icon "right"}}Advanced settings <span class="font-normal text-muted">(optional)</span></summary>
+    <div class="advanced-body">
+      {{template "input" dict "Name" "admin" "Label" "SSH administrator" "Help" "An existing Ubuntu account that keeps SSH access." "Example" "ubuntu" "Value" (or (index $s "AdminUser") "") "Optional" true}}
+      {{template "input" dict "Name" "ssh" "Label" "SSH port" "Help" "Leave empty to keep the ports sshd uses now." "Example" "22" "Value" (or (index $s "SSHPort") "") "Type" "number" "Min" "1" "Max" "65535" "Inputmode" "numeric" "Optional" true}}
+      {{template "input" dict "Name" "roadrunner" "Label" "RoadRunner version" "Help" "For Octane apps; latest picks the newest release." "Example" "latest" "Value" (or (index $s "RoadRunnerVersion") "latest") "Optional" true}}
+      <div class="mt-4">
+        <label class="switch"><span><span class="label block">Redis</span><span class="hint">For cache, sessions and queues.</span></span><input type="checkbox" name="redis" value="on"{{if not (index $s "NoRedis")}} checked{{end}}></label>
+        <label class="switch"><span><span class="label block">Image tools</span><span class="hint">Optimizers for image uploads.</span></span><input type="checkbox" name="images" value="on"{{if not (index $s "NoImages")}} checked{{end}}></label>
+        <label class="switch"><span><span class="label block">Firewall</span><span class="hint">UFW allowing only SSH, HTTP and HTTPS.</span></span><input type="checkbox" name="firewall" value="on"{{if not (index $s "NoFirewall")}} checked{{end}}></label>
+      </div>
+    </div>
+  </details>
+  <div class="mt-5">{{template "code-input" dict "ID" "setup-code"}}</div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "tools"}}Run setup</button></div>
+</form>
+{{end}}
+
+{{define "server-update"}}
+<div class="page-head"><div><h1 class="page-title">Update the server</h1><p class="page-sub">Upgrades Ubuntu packages and runtimes, refreshes Abr's templates and restarts what changed.</p></div></div>
+<form class="card card-pad max-w-2xl" method="post" action="/server/action/update">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <ul class="grid gap-2 text-sm text-ink-2">
+    <li class="flex gap-2">{{icon "check"}}Apps keep serving; services restart one by one when needed.</li>
+    <li class="flex gap-2">{{icon "check"}}The panel may restart; the update keeps running and its output stays in jobs.</li>
+    <li class="flex gap-2">{{icon "info"}}A kernel update needs a reboot, which you start yourself.</li>
+  </ul>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "refresh"}}Update now</button></div>
+</form>
+{{end}}
+
+{{define "appchoices"}}
+<fieldset class="field">
+  <legend class="label mb-1.5">Apps</legend>
+  <div class="choices choices-2 max-h-64 overflow-y-auto">{{range .}}<label class="choice"><input type="checkbox" name="apps" value="{{.Name}}" checked><span class="choice-title">{{.Name}}</span></label>{{end}}</div>
+</fieldset>
+{{end}}
+
+{{define "server-backups"}}{{$d := .Data}}{{$csrf := .CSRF}}
+<div class="page-head">
+  <div><h1 class="page-title">Backups</h1><p class="page-sub">Each app's database, .env and uploads, stored on the backup server or on this server.</p></div>
+  <a class="btn" href="/server/restore">{{icon "rollback"}}Restore</a>
+</div>
+{{with $d.HostKey}}
+<section class="card card-pad mb-6 border-accent!" aria-labelledby="hostkey-title">
+  <h2 class="card-title" id="hostkey-title">Check the backup server's identity</h2>
+  <p class="card-sub mt-1">Compare this fingerprint with the backup server's, for example with <code>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</code> there.</p>
+  <dl class="kbd-list mt-4 grid gap-3"><div><dt>Address</dt><dd class="font-mono text-sm">{{.Address}}</dd></div><div><dt>Fingerprint</dt><dd class="font-mono text-sm">{{.Fingerprint}}</dd></div></dl>
+  {{if .Known}}<p class="mt-4 flex items-center gap-2 text-sm text-good">{{icon "check"}}Already trusted.</p>{{else}}
+  <form class="mt-4" method="post" action="/server/action/trust"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="fingerprint" value="{{.Fingerprint}}"><button class="btn btn-primary">{{icon "check"}}It matches: trust and test</button></form>{{end}}
+</section>
+{{end}}
+
+<section class="mb-8" aria-labelledby="status-title">
+  <h2 class="section-title" id="status-title">Status</h2>
+  <div class="mt-3">{{template "output-of" $d}}</div>
+</section>
+
+<div class="grid gap-6 lg:grid-cols-2">
+  {{if $d.Apps}}
+  <form class="card" method="post" action="/server/action/backup">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head"><div><h2 class="card-title">Back up now</h2><p class="card-sub">One archive per app.</p></div></div>
+    <div class="card-pad">
+      {{template "appchoices" $d.Apps}}
+      <fieldset class="field">
+        <legend class="label mb-1.5">Where</legend>
+        <div class="choices choices-2">
+          <label class="choice"><input type="radio" name="where" value="remote" checked><span class="choice-title">Backup server</span></label>
+          <label class="choice"><input type="radio" name="where" value="local"><span class="choice-title">This server</span></label>
+        </div>
+      </fieldset>
+      <div data-show-when="where=local">{{template "input" dict "ID" "backup-dir" "Name" "directory" "Label" "Directory" "Help" "An absolute directory on this server." "Example" (index $d.Default "directory") "Value" (index $d.Default "directory") "Required" true}}</div>
+      <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">{{icon "backup"}}Back up</button></div>
+    </div>
+  </form>
+
+  <form class="card" method="post" action="/server/action/schedule">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head"><div><h2 class="card-title">Schedule</h2><p class="card-sub">Automatic backups to the backup server.</p></div></div>
+    <div class="card-pad">
+      {{template "appchoices" $d.Apps}}
+      <fieldset class="field">
+        <legend class="label mb-1.5">How often</legend>
+        <div class="choices sm:grid-cols-2">
+          <label class="choice"><input type="radio" name="schedule" value="daily" checked><span class="choice-title">Daily</span></label>
+          <label class="choice"><input type="radio" name="schedule" value="weekly"><span class="choice-title">Weekly</span></label>
+          <label class="choice"><input type="radio" name="schedule" value="hours"><span class="choice-title">Every few hours</span></label>
+          <label class="choice"><input type="radio" name="schedule" value="off"><span class="choice-title">Off</span></label>
+        </div>
+      </fieldset>
+      <div data-show-when="schedule=hours">{{template "input" dict "ID" "sched-hours" "Name" "hours" "Label" "Hours between backups" "Help" "From 1 to 23." "Example" "6" "Value" "6" "Type" "number" "Min" "1" "Max" "23" "Inputmode" "numeric"}}</div>
+      {{template "input" dict "ID" "sched-keep" "Name" "keep" "Label" "Archives to keep" "Help" "Per app; 0 keeps all. Leave empty to keep the current setting." "Example" "14" "Type" "number" "Min" "0" "Max" "1000" "Inputmode" "numeric" "Optional" true}}
+      <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">Save schedule</button></div>
+    </div>
+  </form>
+  {{end}}
+
+  <form class="card" method="post" action="/server/action/backup-server">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head"><div><h2 class="card-title">Backup server</h2><p class="card-sub">Archives are copied there over SSH.</p></div></div>
+    <div class="card-pad">
+      {{template "input" dict "ID" "bs-host" "Name" "host" "Label" "Address" "Help" "The backup server's hostname or IP address." "Example" "backup.example.com" "Required" true}}
+      {{template "input" dict "ID" "bs-user" "Name" "user" "Label" "SSH user" "Help" "The account archives are stored with." "Example" "backup" "Required" true}}
+      {{template "input" dict "ID" "bs-path" "Name" "path" "Label" "Directory" "Help" "An absolute directory on the backup server." "Example" "/srv/backups/web-1" "Required" true}}
+      <details class="advanced mt-5">
+        <summary>{{icon "right"}}Sign-in and port <span class="font-normal text-muted">(optional)</span></summary>
+        <div class="advanced-body">
+          {{template "input" dict "ID" "bs-port" "Name" "port" "Label" "SSH port" "Help" "Leave 22 unless the server uses another port." "Example" "22" "Value" "22" "Type" "number" "Min" "1" "Max" "65535" "Inputmode" "numeric"}}
+          <fieldset class="field">
+            <legend class="label mb-1.5">Sign in with</legend>
+            <div class="choices choices-2">
+              <label class="choice"><input type="radio" name="auth" value="key" checked><span><span class="choice-title block">Abr's SSH key</span><span class="choice-help">Or a key file you choose.</span></span></label>
+              <label class="choice"><input type="radio" name="auth" value="password"><span><span class="choice-title block">Password once</span><span class="choice-help">Installs Abr's key, then forgets it.</span></span></label>
+            </div>
+          </fieldset>
+          <div data-show-when="auth=key">{{template "input" dict "ID" "bs-key" "Name" "key" "Label" "Private key file" "Help" "Leave empty for Abr's own key." "Example" "/root/.ssh/backup_ed25519" "Optional" true}}</div>
+          <div data-show-when="auth=password"><div class="field mt-4.5"><label class="label" for="bs-password">SSH password</label><input class="input" id="bs-password" name="password" type="password" autocomplete="off" required><p class="hint">Sent to the job's standard input, never stored or logged.</p></div></div>
+        </div>
+      </details>
+      <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">Save</button></div>
+    </div>
+  </form>
+
+  <section class="card" aria-labelledby="more-backups">
+    <div class="card-head"><div><h2 class="card-title" id="more-backups">More</h2><p class="card-sub">Checks and whole-server archives.</p></div></div>
+    <div class="divide">
+      <form class="flex flex-wrap items-center justify-between gap-3 px-5 py-4" method="post" action="/server/action/test">
+        <input type="hidden" name="_csrf" value="{{$csrf}}">
+        <div><p class="text-sm font-medium">Test the backup server</p><p class="text-xs text-muted">Connect and check the directory is writable.</p></div>
+        <div class="btn-group"><a class="btn btn-sm" href="/server/backups?hostkey=1">{{icon "shield"}}Identity</a><button class="btn btn-sm" type="submit">{{icon "check"}}Test</button></div>
+      </form>
+      <form class="grid gap-3 px-5 py-4" method="post" action="/server/action/full">
+        <input type="hidden" name="_csrf" value="{{$csrf}}">
+        <div><p class="text-sm font-medium">Full server backup</p><p class="text-xs text-muted">Every app, the configuration and the credentials in one archive.</p></div>
+        <div class="flex gap-2"><label class="sr-only" for="full-output">Archive path</label><input class="input font-mono text-sm!" id="full-output" name="output" value="{{index $d.Default "full"}}" required><button class="btn" type="submit">{{icon "backup"}}Create</button></div>
+      </form>
+      <form class="grid gap-3 px-5 py-4" method="post" action="/server/action/databases">
+        <input type="hidden" name="_csrf" value="{{$csrf}}">
+        <div><p class="text-sm font-medium">Back up all databases</p><p class="text-xs text-muted">One SQL dump per app on this server.</p></div>
+        <div class="flex gap-2"><label class="sr-only" for="db-dir">Directory</label><input class="input font-mono text-sm!" id="db-dir" name="directory" value="/var/backups/abr/databases" required><button class="btn" type="submit">{{icon "database"}}Back up</button></div>
+      </form>
+    </div>
+  </section>
+</div>
+{{end}}
+
+{{define "server-restore"}}{{$d := .Data}}
+<div class="page-head"><div><h1 class="page-title">Restore</h1><p class="page-sub">Restore an app archive, or a full server archive onto a fresh server.</p></div></div>
+<div class="alert alert-warn mb-6">{{icon "alert"}}<span class="alert-body">Restoring replaces the app's project, .env, uploads and database with the archive's.</span></div>
+<div class="grid gap-6 lg:grid-cols-5">
+  <form class="card card-pad lg:col-span-2" method="post" action="/server/action/restore">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    {{template "input" dict "ID" "restore-path" "Name" "path" "Label" "Archive" "Help" "The archive's absolute path on this server; pick one from the list." "Example" "/var/backups/abr/apps/shop-20261201T020000Z.tar.gz" "Required" true}}
+    {{template "input" dict "ID" "restore-name" "Name" "name" "Label" "Restore as" "Help" "Another app name, to restore a copy next to the original." "Example" "shop-copy" "Optional" true}}
+    <div class="mt-4.5">{{template "code-input" dict "ID" "restore-code" "Help" "The code from your authenticator confirms the restore."}}</div>
+    <div class="form-actions"><button class="btn btn-danger" type="submit">{{icon "rollback"}}Restore</button></div>
+  </form>
+  <section class="card lg:col-span-3" aria-labelledby="archives-title">
+    <div class="card-head"><div><h2 class="card-title" id="archives-title">Archives on this server</h2><p class="card-sub">Under /var/backups/abr, newest first. Copy one here from the backup server to restore it.</p></div></div>
+    {{with $d.Archive}}
+    <ul class="divide max-h-[32rem] overflow-y-auto">
+      {{range .}}<li><button type="button" class="row-link w-full text-left" data-pick="{{.Path}}" data-target="restore-path"><span class="min-w-0 flex-1"><span class="block truncate font-mono text-sm">{{.Path}}</span><span class="block text-xs text-muted">{{bytes .Size}} · {{template "time" .Modified}}</span></span>{{icon "right"}}</button></li>{{end}}
+    </ul>
+    {{else}}<p class="card-pad text-sm text-muted">No archives found.</p>{{end}}
+  </section>
+</div>
+{{end}}
+
+{{define "server-credentials"}}{{$d := .Data}}{{$csrf := .CSRF}}
+<div class="page-head"><div><h1 class="page-title">Credentials</h1><p class="page-sub">Keys and passwords the server uses. Showing them is recorded in the audit log.</p></div></div>
+{{if $d.Type}}<section class="mb-6"><h2 class="section-title">{{if eq $d.Type "mysql"}}MySQL administrator{{else}}Redis administrator{{end}}</h2><div class="mt-3">{{template "output-of" $d}}</div></section>{{else}}{{template "output-of" $d}}{{end}}
+<div class="grid gap-6 lg:grid-cols-2">
+  <section class="card card-pad">
+    <h2 class="card-title flex items-center gap-2">{{icon "git"}}GitHub</h2>
+    <p class="card-sub mt-1">Shows the server's SSH key, creating it when missing. Add it to GitHub as a deploy key or to an account.</p>
+    <form class="mt-4" method="post" action="/server/action/git"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn">{{icon "key"}}Show the GitHub key</button></form>
+  </section>
+  <section class="card card-pad">
+    <h2 class="card-title flex items-center gap-2">{{icon "database"}}MySQL and Redis</h2>
+    <p class="card-sub mt-1">Administrator accounts, for tools such as TablePlus over an SSH tunnel.</p>
+    <div class="btn-group mt-4">
+      <form method="post" action="/server/reveal/mysql"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn">{{icon "eye"}}MySQL</button></form>
+      <form method="post" action="/server/reveal/redis"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn">{{icon "eye"}}Redis</button></form>
+    </div>
+  </section>
+  <form class="card card-pad lg:col-span-2" method="post" action="/server/action/composer">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <h2 class="card-title flex items-center gap-2">{{icon "lock"}}Composer repository</h2>
+    <p class="card-sub mt-1 mb-4">For private packages such as Laravel Nova or Spark; every app's Composer uses it.</p>
+    <div class="grid gap-x-4 sm:grid-cols-3">
+      {{template "input" dict "Name" "host" "Label" "Repository host" "Help" "Leave empty for Nova." "Example" "nova.laravel.com" "Optional" true}}
+      {{template "input" dict "ID" "composer-user" "Name" "username" "Label" "Username" "Help" "Usually your account email." "Example" "you@example.com" "Required" true}}
+      <div class="field mt-0!"><label class="label" for="composer-password">Token or license key</label><input class="input" id="composer-password" name="password" type="password" autocomplete="off" required><p class="hint">Sent through standard input, never logged.</p></div>
+    </div>
+    <div class="form-actions mt-4!"><button class="btn btn-primary" type="submit">Save</button></div>
+  </form>
+</div>
+{{end}}
+
+{{define "server-diagnostics"}}{{$d := .Data}}
+<div class="page-head">
+  <div><h1 class="page-title">Diagnostics</h1><p class="page-sub">Checks of packages, services, ports and configuration.</p></div>
+  <div class="btn-group">
+    <form method="post" action="/server/action/validate"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn">{{icon "check"}}Validate config</button></form>
+    <form method="post" action="/server/action/ports"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn">{{icon "tools"}}Reconcile ports</button></form>
+  </div>
+</div>
+{{template "output-of" $d}}
+{{end}}
+
+{{define "server-disk"}}{{$d := .Data}}
+<div class="page-head">
+  <div><h1 class="page-title">Disk usage</h1><p class="page-sub">{{with $d.Disk}}{{if not .MeasuredAt.IsZero}}Measured {{ago .MeasuredAt}}{{if .Cached}} (cached){{end}}{{end}}{{end}}</p></div>
+  <a class="btn" href="/server/disk?refresh=1">{{icon "refresh"}}Measure again</a>
+</div>
+{{with $d.Err}}<div class="alert alert-warn mb-4">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+{{with $d.Disk}}
+<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  {{range .Filesystems}}<div class="card kpi"><p class="kpi-label">{{icon "disk"}}{{.Path}}</p><p class="kpi-value">{{pct .UsedPercent}}</p><p class="kpi-foot">{{bytes .AvailableBytes}} free of {{bytes .CapacityBytes}}</p>{{gauge .UsedPercent}}</div>{{end}}
+</div>
+{{if .Apps}}
+<h2 class="section-title mt-8 mb-3">Apps</h2>
+<div class="data-table">
+  <div class="data-table-scroll">
+    <table>
+      <thead><tr><th scope="col">App</th><th scope="col" class="num">Project</th><th scope="col" class="num">Releases</th><th scope="col" class="num">Uploads</th><th scope="col" class="num">Home</th><th scope="col" class="num">Database</th><th scope="col" class="num">Total</th></tr></thead>
+      <tbody>
+        {{range .Apps}}<tr><th scope="row" class="row-head"><a class="hover:underline" href="/apps/{{.Name}}">{{.Name}}</a></th><td class="num" data-label="Project">{{bytes .ProjectBytes}}</td><td class="num" data-label="Releases">{{bytes .DeploymentBytes}}</td><td class="num" data-label="Uploads">{{bytes .FilesBytes}}</td><td class="num" data-label="Home">{{bytes .HomeBytes}}</td><td class="num" data-label="Database">{{if .DatabaseManaged}}~{{bytes .DatabaseBytes}}{{else}}—{{end}}</td><td class="num cell-strong" data-label="Total">{{bytes .TotalBytes}}</td></tr>{{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}
+{{range .Notes}}<p class="hint mt-2">{{.}}</p>{{end}}
+{{end}}
+{{end}}
+
+{{define "server-logs"}}{{$d := .Data}}
+<div class="page-head">
+  <div><h1 class="page-title">Logs of all apps</h1><p class="page-sub">The newest 200 lines of each app.</p></div>
+  <nav class="segmented" aria-label="Log">
+    {{range list (list "journal" "Services") (list "application" "Laravel") (list "deployment" "Deployment") (list "history" "History")}}<a href="/server/logs?type={{index . 0}}"{{if eq (index . 0) $d.Type}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}
+  </nav>
+</div>
+{{template "output-of" $d}}
+{{end}}
+
+{{define "server-errors"}}{{$d := .Data}}
+<div class="page-head">
+  <div><h1 class="page-title">Errors of all apps</h1><p class="page-sub">Laravel log errors, grouped.</p></div>
+  <nav class="segmented" aria-label="Since">
+    {{range list (list "1h" "1 hour") (list "24h" "24 hours") (list "7d" "7 days") (list "deploy" "Last deploy")}}<a href="/server/errors?since={{index . 0}}"{{if eq (index . 0) $d.Since}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}
+  </nav>
+</div>
+{{template "output-of" $d}}
+{{end}}
+
+{{define "server-deploy"}}
+<div class="page-head"><div><h1 class="page-title">Deploy all apps</h1><p class="page-sub">Apps deploy one after another; each keeps serving until its new release is ready.</p></div></div>
+<form class="card card-pad max-w-2xl" method="post" action="/server/action/deploy">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <div class="choices">
+    <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span><span class="choice-help">Fetch every app from GitHub first.</span></span></label>
+    <label class="choice"><input type="radio" name="pull" value="off"><span><span class="choice-title block">Redeploy the current code</span><span class="choice-help">Rebuild without pulling, for example after a PHP update.</span></span></label>
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "deploy"}}Deploy all</button></div>
+</form>
+{{end}}

@@ -1,0 +1,7 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+<a class="btn btn-ghost btn-sm mb-4" href="/apps/{{$name}}/errors?since={{index $d "Since"}}">{{icon "rollback"}}All errors</a>
+{{with index $d "Err"}}<div class="alert alert-warn mb-4">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+<div class="output">{{blocks (index $d "Output")}}</div>
+{{end}}

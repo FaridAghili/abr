@@ -1,0 +1,62 @@
+{{define "content"}}{{$d := .Data}}
+<div class="w-full max-w-xl">
+  <div class="mb-8 flex flex-col items-center text-center">
+    {{template "mark"}}
+    <h1 class="mt-4 text-2xl font-semibold">Set up sign-in</h1>
+    <p class="mt-1 text-sm text-muted">{{.Host}}</p>
+  </div>
+  {{if not $d}}
+  <div class="card card-pad">
+    {{template "error" .}}
+    <p class="text-sm text-ink-2">Setup links work once and for one hour. On the server, run <code>abr panel reset</code> for a new link.</p>
+  </div>
+  {{else}}
+  <form class="card" method="post" action="/setup/{{$d.Token}}">
+    <div class="card-pad">
+      {{template "error" .}}
+      {{if $d.Replacing}}<div class="alert alert-warn mb-5">{{icon "alert"}}<span class="alert-body">This replaces the current account and signs out every session.</span></div>{{end}}
+      <ol class="grid gap-8">
+        <li>
+          <h2 class="section-title flex items-center gap-2"><span class="step-num">1</span>Choose your account</h2>
+          <div class="mt-4">
+            <div class="field">
+              <label class="label" for="username">Username</label>
+              <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required pattern="[a-z0-9._-]{1,32}" value="{{$d.Username}}" aria-describedby="username-help">
+              <p class="hint" id="username-help">Lowercase letters, digits, dots, hyphens or underscores. Example: <code>admin</code></p>
+            </div>
+            <div class="field">
+              <label class="label" for="password">Password</label>
+              <input class="input" id="password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="password-help">
+              <p class="hint" id="password-help">At least 12 characters. A password manager's suggestion works well.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="confirm">Repeat the password</label>
+              <input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="12" required>
+            </div>
+          </div>
+        </li>
+        <li>
+          <h2 class="section-title flex items-center gap-2"><span class="step-num">2</span>Add Abr to your authenticator</h2>
+          <p class="section-sub">Scan the code with an app such as 1Password, Google Authenticator or Aegis.</p>
+          <div class="flex flex-col items-center gap-5 sm:flex-row sm:items-start">
+            <div class="qr grid shrink-0 place-items-center bg-white p-2">{{$d.QR}}</div>
+            <div class="min-w-0 flex-1">
+              <p class="text-sm text-muted">Cannot scan? Enter this key instead:</p>
+              <div class="copy mt-2"><code id="totp-secret">{{$d.Secret}}</code><button type="button" data-copy="totp-secret" aria-label="Copy the key">{{icon "copy"}}</button></div>
+              <p class="hint mt-2">Time-based, 6 digits, every 30 seconds.</p>
+            </div>
+          </div>
+        </li>
+        <li>
+          <h2 class="section-title flex items-center gap-2"><span class="step-num">3</span>Confirm a code</h2>
+          <div class="mt-4">{{template "code-input" dict "Help" "Enter the code your app shows for Abr, to check that it is set up."}}</div>
+        </li>
+      </ol>
+    </div>
+    <div class="modal-actions">
+      <button class="btn btn-primary w-full sm:w-auto" type="submit">{{icon "lock"}}Finish setup</button>
+    </div>
+  </form>
+  {{end}}
+</div>
+{{end}}

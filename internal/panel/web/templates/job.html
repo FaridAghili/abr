@@ -1,0 +1,32 @@
+{{define "content"}}{{$d := .Data}}{{$j := $d.Job}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/jobs">Jobs</a>{{icon "right"}}{{with $j.App}}<a href="/apps/{{.}}">{{.}}</a>{{icon "right"}}{{end}}<span>Job</span></nav>
+<div {{if $j.Running}}data-stream="/jobs/{{$j.ID}}/stream" data-offset="{{$d.Offset}}"{{end}}>
+  <div class="page-head">
+    <div class="min-w-0">
+      <h1 class="page-title break-words">{{$j.Title}}</h1>
+      <div class="meta mt-2">
+        <span data-status class="badge {{if $j.Running}}badge-accent badge-live{{else if $j.OK}}badge-good{{else if $j.Interrupted}}badge-warn{{else}}badge-bad{{end}}">{{title $j.Status}}</span>
+        <span>{{icon "clock"}}{{template "time" $j.Started}}</span>
+        <span>{{icon "wave"}}<span data-duration>{{if $j.Running}}running{{else}}{{dur ($j.Duration now)}}{{end}}</span></span>
+        <span>{{icon "user"}}{{if eq $j.Source "panel"}}{{$j.User}}{{else}}{{$j.Source}}{{end}}</span>
+      </div>
+    </div>
+    {{if $j.Next}}<a class="btn btn-primary" href="{{$j.Next}}" data-next{{if not $j.OK}} hidden{{end}}>{{icon "right"}}<span>{{or $j.NextLabel "Continue"}}</span></a>{{end}}
+  </div>
+
+  <div data-on-success {{if not (and (not $j.Running) $j.OK)}}hidden{{end}} class="alert alert-good mb-4">{{icon "check"}}<span class="alert-body">Finished successfully.</span></div>
+  <div data-on-failure {{if not (and (not $j.Running) (not $j.OK))}}hidden{{end}} class="alert alert-bad mb-4">{{icon "alert"}}<span class="alert-body"><span class="font-medium">{{if $j.Interrupted}}Interrupted.{{else}}Failed.{{end}}</span> <span data-error>{{if $j.Interrupted}}The process ended without recording a result, for example because the server restarted.{{else}}{{$j.Error}}{{end}}</span></span></div>
+
+  <details class="mb-4 text-sm">
+    <summary class="cursor-pointer text-muted">Command</summary>
+    <pre class="log mt-2">{{range $j.Commands}}abr {{join . " "}}
+{{end}}</pre>
+  </details>
+
+  <div class="output" data-output>
+    {{blocks $d.Output}}
+    {{if and $j.Running (not $d.Output)}}<p class="job-waiting flex items-center gap-2 text-sm text-muted"><span class="spinner"></span>Waiting for output…</p>{{end}}
+  </div>
+  {{if and (not $j.Running) (not $d.Output)}}<p class="text-sm text-muted">The job printed nothing.</p>{{end}}
+</div>
+{{end}}

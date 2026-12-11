@@ -1,0 +1,92 @@
+{{define "content"}}{{$v := .Data}}{{$a := $v.App}}{{$name := $a.Name}}{{$csrf := .CSRF}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $a "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+<p class="mb-5 text-sm text-muted">Each section saves on its own and applies the change to Caddy and the services. Some changes take effect on the next deployment.</p>
+
+<div class="grid gap-6">
+  {{template "section-open" dict "ID" "domains" "Title" "Domains" "Text" "Where the app is served. Point new domains' DNS here first." "Name" $name "CSRF" $csrf}}
+    {{template "input" dict "Name" "domain" "Label" "Main domain" "Help" "The address the app is served at." "Example" "shop.example.com" "Value" $a.Domain "Required" true}}
+    {{template "input" dict "Name" "aliases" "Label" "Redirecting domains" "Help" "Domains that redirect to the main domain, separated by spaces." "Example" "old-shop.example.com" "Value" (join $a.Aliases " ") "Optional" true}}
+    {{template "input" dict "Name" "domains" "Label" "Other serving domains" "Help" "Domains that serve the same app without redirecting, separated by spaces." "Example" "shop.example.net" "Value" (join $a.Domains " ") "Optional" true}}
+    <div class="field">
+      <label class="label" for="canonical">Main host</label>
+      <select class="select" id="canonical" name="canonical" aria-describedby="canonical-help">
+        <option value="as-entered">As entered</option>
+        <option value="www">Always www</option>
+        <option value="non-www">Never www</option>
+      </select>
+      <p class="hint" id="canonical-help">Which of the domain with and without www visitors end up on. Example: <code>Never www</code></p>
+    </div>
+  {{template "section-close"}}
+
+  {{template "section-open" dict "ID" "health" "Title" "Health check" "Text" "Deployments check this path on the new release before switching to it." "Name" $name "CSRF" $csrf}}
+    {{template "input" dict "Name" "health" "Label" "Path" "Help" "A path that answers 200 when the app works. Leave empty to check only that the app answers." "Example" "/up" "Value" $a.HealthCheck "Optional" true}}
+  {{template "section-close"}}
+
+  {{if eq $a.Type "laravel"}}
+  {{template "section-open" dict "ID" "workers" "Title" "Web server and workers" "Text" "How PHP serves requests and how many queue workers run." "Name" $name "CSRF" $csrf}}
+    <fieldset class="field">
+      <legend class="label mb-1.5">Web server</legend>
+      <div class="choices choices-2">
+        <label class="choice"><input type="radio" name="driver" value="fpm"{{if ne $a.Web.Driver "octane"}} checked{{end}}><span><span class="choice-title block">PHP-FPM</span><span class="choice-help">Works with every Laravel app.</span></span></label>
+        <label class="choice"><input type="radio" name="driver" value="octane"{{if eq $a.Web.Driver "octane"}} checked{{end}}><span><span class="choice-title block">Octane</span><span class="choice-help">Needs laravel/octane with RoadRunner.</span></span></label>
+      </div>
+    </fieldset>
+    {{template "input" dict "Name" "web" "Label" "Web workers" "Help" "PHP-FPM's process limit or Octane's process count; 0 uses the default." "Example" "8" "Value" (print $a.Web.Workers) "Type" "number" "Min" "0" "Max" "256" "Inputmode" "numeric"}}
+    {{template "input" dict "Name" "queue" "Label" "Queue workers" "Help" "How many queue:work processes run; 0 runs none." "Example" "2" "Value" (print $a.Queue.Workers) "Type" "number" "Min" "0" "Max" "32" "Inputmode" "numeric"}}
+  {{template "section-close"}}
+
+  {{template "section-open" dict "ID" "components" "Title" "Components" "Text" "Optional services that run next to the app." "Name" $name "CSRF" $csrf}}
+    <label class="switch"><span><span class="label block">Scheduler</span><span class="hint">Runs Laravel's scheduled tasks with schedule:work.</span></span><input type="checkbox" name="scheduler" value="on"{{if $a.Scheduler.Enabled}} checked{{end}}></label>
+    <label class="switch"><span><span class="label block">Nightwatch</span><span class="hint">Runs the Laravel Nightwatch agent; set NIGHTWATCH_TOKEN in .env.</span></span><input type="checkbox" name="nightwatch" value="on"{{if $a.Nightwatch.Enabled}} checked{{end}}></label>
+    <label class="switch"><span><span class="label block">Inertia SSR</span><span class="hint">Renders Inertia pages on the server.</span></span><input type="checkbox" name="inertia-ssr" value="on"{{if $a.InertiaSSR.Enabled}} checked{{end}}></label>
+    <label class="switch"><span><span class="label block">Database</span><span class="hint">A MySQL database and user for the app. Turning it off keeps the data.</span></span><input type="checkbox" name="database" value="on"{{if $a.Database.Enabled}} checked{{end}}></label>
+  {{template "section-close"}}
+
+  {{template "section-open" dict "ID" "reverb" "Title" "Reverb · WebSockets" "Text" "Runs Laravel Reverb at its own domain. Leave empty to turn it off." "Name" $name "CSRF" $csrf}}
+    {{template "input" dict "Name" "reverb" "Label" "Reverb domain" "Help" "Point its DNS here first; Caddy serves only Reverb there." "Example" "ws.shop.example.com" "Value" $a.Reverb.Domain "Optional" true}}
+  {{template "section-close"}}
+
+  {{template "section-open" dict "ID" "build" "Title" "Build order" "Text" "Which install runs first during a deployment." "Name" $name "CSRF" $csrf}}
+    <div class="choices choices-2">
+      <label class="choice"><input type="radio" name="order" value="frontend-first"{{if ne $a.BuildOrder "composer-first"}} checked{{end}}><span><span class="choice-title block">Frontend first</span><span class="choice-help">npm build, then Composer. The default.</span></span></label>
+      <label class="choice"><input type="radio" name="order" value="composer-first"{{if eq $a.BuildOrder "composer-first"}} checked{{end}}><span><span class="choice-title block">Composer first</span><span class="choice-help">For builds that need vendor files, such as Ziggy.</span></span></label>
+    </div>
+  {{template "section-close"}}
+  {{end}}
+
+  {{template "section-open" dict "ID" "embedding" "Title" "Embedding" "Text" "Let other sites show some pages in an iframe. Everything else stays protected." "Name" $name "CSRF" $csrf}}
+    {{template "input" dict "Name" "paths" "Label" "Paths" "Help" "Paths that may be embedded, separated by spaces; * matches the rest." "Example" "/widget/*" "Value" (join $a.Embedding.Paths " ") "Optional" true}}
+    {{template "input" dict "Name" "origins" "Label" "Allowed sites" "Help" "Origins that may embed them, separated by spaces." "Example" "https://partner.example.com" "Value" (join $a.Embedding.Origins " ") "Optional" true}}
+  {{template "section-close"}}
+
+  {{$sch := $a.Backup.Schedule}}{{$hours := and $sch (ne $sch "off") (ne $sch "daily") (ne $sch "weekly")}}
+  {{template "section-open" dict "ID" "backups" "Title" "Automatic backups" "Text" "Back up the app's database and files to the backup server on a schedule." "Name" $name "CSRF" $csrf}}
+    <fieldset class="field">
+      <legend class="label mb-1.5">How often</legend>
+      <div class="choices sm:grid-cols-4">
+        <label class="choice"><input type="radio" name="schedule" value="off"{{if or (not $sch) (eq $sch "off")}} checked{{end}}><span class="choice-title">Off</span></label>
+        <label class="choice"><input type="radio" name="schedule" value="hours"{{if $hours}} checked{{end}}><span class="choice-title">Every few hours</span></label>
+        <label class="choice"><input type="radio" name="schedule" value="daily"{{if eq $sch "daily"}} checked{{end}}><span class="choice-title">Daily</span></label>
+        <label class="choice"><input type="radio" name="schedule" value="weekly"{{if eq $sch "weekly"}} checked{{end}}><span class="choice-title">Weekly</span></label>
+      </div>
+    </fieldset>
+    <div data-show-when="schedule=hours">{{template "input" dict "Name" "hours" "Label" "Hours between backups" "Help" "From 1 to 23." "Example" "6" "Value" (or (and $hours (slice $sch 0 (add (len $sch) -1))) "6") "Type" "number" "Min" "1" "Max" "23" "Inputmode" "numeric"}}</div>
+    {{template "input" dict "Name" "keep" "Label" "Archives to keep" "Help" "Older archives are deleted; 0 keeps all." "Example" "14" "Value" (print $a.Backup.Keep) "Type" "number" "Min" "0" "Max" "1000" "Inputmode" "numeric"}}
+  {{template "section-close"}}
+</div>
+{{end}}
+
+{{define "section-open"}}
+<form class="card scroll-mt-20" id="{{.ID}}" method="post" action="/apps/{{.Name}}/settings">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <input type="hidden" name="section" value="{{.ID}}">
+  <div class="card-head"><div><h2 class="card-title">{{.Title}}</h2><p class="card-sub">{{.Text}}</p></div></div>
+  <div class="card-pad">
+{{end}}
+
+{{define "section-close"}}
+    <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">Save</button></div>
+  </div>
+</form>
+{{end}}

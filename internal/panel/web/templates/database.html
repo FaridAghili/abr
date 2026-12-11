@@ -1,0 +1,50 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+
+<div class="grid gap-6 lg:grid-cols-2">
+  <section class="card lg:col-span-2" aria-labelledby="cred-title">
+    <div class="card-head">
+      <div><h2 class="card-title" id="cred-title">Credentials</h2><p class="card-sub">The MySQL database and user Abr manages for {{$name}}.</p></div>
+      {{if not $d.Revealed}}<form method="post" action="/apps/{{$name}}/database/reveal"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn btn-sm">{{icon "eye"}}Show</button></form>{{end}}
+    </div>
+    <div class="card-pad">
+      {{if $d.Revealed}}<div class="output">{{blocks $d.Credentials}}</div><p class="hint mt-3">Showing credentials is recorded in the audit log.</p>
+      {{else}}<p class="text-sm text-muted">Hidden. Showing them is recorded in the audit log.</p>{{end}}
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="backup-title">
+    <form method="post" action="/apps/{{$name}}/action/database-backup">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <div class="card-head"><div><h2 class="card-title" id="backup-title">Back up the database</h2><p class="card-sub">Writes a compressed SQL dump on this server.</p></div></div>
+      <div class="card-pad">
+        {{template "input" dict "Name" "directory" "Label" "Directory" "Help" "An absolute directory; only root can read the dump." "Example" $d.BackupDir "Value" $d.BackupDir "Required" true}}
+        <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">{{icon "database"}}Back up</button></div>
+      </div>
+    </form>
+  </section>
+
+  <section class="card" aria-labelledby="import-title">
+    <form method="post" action="/apps/{{$name}}/database/import?_csrf={{query .CSRF}}" enctype="multipart/form-data">
+      <div class="card-head"><div><h2 class="card-title" id="import-title">Import SQL</h2><p class="card-sub">Replaces data in the app's database.</p></div></div>
+      <div class="card-pad">
+        <div class="alert alert-warn mb-4">{{icon "alert"}}<span class="alert-body">Importing overwrites tables in the dump. Back up first.</span></div>
+        <div class="field">
+          <label class="label" for="sql-file">SQL file</label>
+          <input class="input py-2!" id="sql-file" name="file" type="file" accept=".sql,application/sql" aria-describedby="sql-file-help">
+          <p class="hint" id="sql-file-help">A plain .sql dump from your computer. Example: <code>shop.sql</code></p>
+        </div>
+        {{template "input" dict "Name" "path" "Label" "Or a file on the server" "Help" "Use this instead of uploading a large dump." "Example" "/root/shop.sql" "Optional" true}}
+        <div class="mt-4.5">{{template "code-input" dict "ID" "import-code" "Help" "The code from your authenticator confirms the import."}}</div>
+        <div class="form-actions mt-5!"><button class="btn btn-danger" type="submit">{{icon "database"}}Import</button></div>
+      </div>
+    </form>
+  </section>
+
+  <section class="card card-pad lg:col-span-2 flex flex-wrap items-center justify-between gap-4" aria-labelledby="verify-title">
+    <div><h2 class="card-title" id="verify-title">Check the database</h2><p class="card-sub">Creates the database and user when missing and checks the app can sign in.</p></div>
+    <form method="post" action="/apps/{{$name}}/action/database"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn">{{icon "check"}}Create or verify</button></form>
+  </section>
+</div>
+{{end}}

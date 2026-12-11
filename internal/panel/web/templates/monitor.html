@@ -1,0 +1,49 @@
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Monitor</h1>
+    <p class="page-sub">Server usage, sampled every minute and kept for 7 days.</p>
+  </div>
+  <nav class="segmented" aria-label="Time range">
+    {{range $d.Ranges}}<a href="/monitor?range={{.}}"{{if eq . $d.Range}} aria-current="true"{{end}}>{{.}}</a>{{end}}
+  </nav>
+</div>
+
+<div class="grid gap-4 md:grid-cols-2">
+  {{range $d.Series}}
+  {{template "chartcard" dict "Series" . "Since" $d.Since "Until" $d.Until}}
+  {{end}}
+</div>
+
+<h2 class="section-title mt-8">Apps right now</h2>
+<p class="section-sub">CPU is the share of all cores; memory counts each app's processes proportionally.</p>
+{{template "live" $d}}
+{{end}}
+
+{{define "live"}}
+<div hx-get="/monitor/live" hx-trigger="every 10s" hx-swap="outerHTML">
+  {{with .Err}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+  {{with .Live.Apps}}
+  <div class="data-table">
+    <div class="data-table-scroll">
+      <table>
+        <thead><tr><th scope="col">App</th><th scope="col" class="num">CPU</th><th scope="col" class="num">Memory</th><th scope="col" class="num">Processes</th><th scope="col">Services</th></tr></thead>
+        <tbody>
+          {{range .}}
+          <tr>
+            <th scope="row" class="row-head">{{if .Known}}<a class="hover:underline" href="/apps/{{.Name}}">{{.Name}}</a>{{else}}{{.Name}} <span class="font-normal text-muted">({{.Kind}})</span>{{end}}</th>
+            <td class="num" data-label="CPU">{{pct1 .CPUPercent}}</td>
+            <td class="num" data-label="Memory">{{bytes .MemoryBytes}} <span class="cell-muted">{{pct1 .MemoryPercent}}</span></td>
+            <td class="num" data-label="Processes">{{.Processes}}</td>
+            <td data-label="Services" class="cell-muted">{{range $i, $s := .Services}}{{if $i}}, {{end}}{{$s.Name}}{{end}}</td>
+          </tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {{else}}
+  <div class="card">{{template "empty" dict "Icon" "cpu" "Title" "Measuring" "Text" "Usage appears after the first measurement."}}</div>
+  {{end}}
+</div>
+{{end}}

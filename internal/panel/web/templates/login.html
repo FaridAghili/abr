@@ -1,0 +1,34 @@
+{{define "content"}}{{$d := .Data}}
+<div class="w-full max-w-sm">
+  <div class="mb-8 flex flex-col items-center text-center">
+    {{template "mark"}}
+    <h1 class="mt-4 text-2xl font-semibold">Sign in to <span class="brand-text">Abr</span></h1>
+    <p class="mt-1 text-sm text-muted">{{.Host}}</p>
+  </div>
+  <div class="card card-pad">
+    {{template "error" .}}
+    {{if and $d (not $d.Configured)}}
+    <div class="alert alert-info">{{icon "info"}}<span class="alert-body">No account is set up yet. On the server, run <code>abr panel reset</code> and open the link it prints.</span></div>
+    {{else}}
+    <form method="post" action="/login">
+      <input type="hidden" name="next" value="{{if $d}}{{$d.Next}}{{else}}/{{end}}">
+      <div class="field">
+        <label class="label" for="username">Username</label>
+        <input class="input" id="username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" required value="{{if $d}}{{$d.Username}}{{end}}"{{if not (and $d $d.Username)}} autofocus{{end}}>
+      </div>
+      <div class="field">
+        <label class="label" for="password">Password</label>
+        <input class="input" id="password" name="password" type="password" autocomplete="current-password" required{{if and $d $d.Username}} autofocus{{end}}>
+      </div>
+      <div class="field">
+        <label class="label" for="code">Authenticator code</label>
+        <input class="input input-code" id="code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="123456" aria-describedby="code-help">
+        <p class="hint" id="code-help">The 6-digit code from your authenticator app.</p>
+      </div>
+      <button class="btn btn-primary mt-6 w-full" type="submit">Sign in</button>
+    </form>
+    {{end}}
+  </div>
+  <p class="mt-6 text-center text-xs text-muted">Lost your authenticator? Run <code>abr panel reset</code> on the server.</p>
+</div>
+{{end}}

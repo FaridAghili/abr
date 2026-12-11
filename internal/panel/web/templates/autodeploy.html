@@ -1,0 +1,48 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}{{$a := $d.Auto}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+<p class="mb-5 max-w-3xl text-sm text-muted">Deploy {{$name}} when its branch on GitHub gets a new commit. Both ways are optional; each new commit deploys once, so a failed or rolled-back deployment is not retried.</p>
+
+<form class="grid gap-6" method="post" action="/apps/{{$name}}/autodeploy">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <section class="card">
+    <div class="card-pad">
+      <label class="switch py-0!"><span><span class="label block">GitHub webhook</span><span class="hint">GitHub tells the panel about every push. Instant; needs the panel's domain to be reachable from GitHub.</span></span><input type="checkbox" name="webhook" value="on"{{if $a.Webhook}} checked{{end}}></label>
+      {{if $a.Secret}}
+      <div class="mt-5 grid gap-4 border-t border-line pt-5">
+        <p class="text-sm text-ink-2">In the repository on GitHub, open <b>Settings → Webhooks → Add webhook</b> and enter:</p>
+        <dl class="kbd-list grid gap-3">
+          <div><dt>Payload URL</dt><dd><div class="copy mt-1"><code id="hook-url">{{$d.URL}}</code><button type="button" data-copy="hook-url" aria-label="Copy the URL">{{icon "copy"}}</button></div></dd></div>
+          <div><dt>Content type</dt><dd><code>application/json</code></dd></div>
+          <div><dt>Secret</dt><dd><div class="copy mt-1"><code id="hook-secret">{{$a.Secret}}</code><button type="button" data-copy="hook-secret" aria-label="Copy the secret">{{icon "copy"}}</button></div></dd></div>
+          <div><dt>Events</dt><dd>Just the push event</dd></div>
+        </dl>
+        <div><button class="btn btn-sm" type="submit" name="do" value="secret">{{icon "refresh"}}New secret</button></div>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-pad">
+      <label class="switch py-0!"><span><span class="label block">Check GitHub regularly</span><span class="hint">The server asks GitHub for new commits. Works without a public panel; deploys within the interval.</span></span><input type="checkbox" name="poll" value="on"{{if $a.Poll}} checked{{end}}></label>
+      <div class="mt-5 max-w-xs" data-show-when="poll=on">{{template "input" dict "Name" "interval" "Label" "Minutes between checks" "Help" "From 1 to 1440." "Example" "5" "Value" (print $a.Interval) "Type" "number" "Min" "1" "Max" "1440" "Inputmode" "numeric"}}</div>
+    </div>
+  </section>
+
+  <div class="form-actions mt-0!">
+    <button class="btn btn-primary" type="submit" name="do" value="save">Save</button>
+    <button class="btn" type="submit" name="do" value="check">{{icon "refresh"}}Check GitHub now</button>
+  </div>
+</form>
+
+<section class="card mt-6" aria-labelledby="state-title">
+  <div class="card-head"><h2 class="card-title" id="state-title">State</h2></div>
+  <dl class="kbd-list grid gap-4 card-pad sm:grid-cols-3">
+    <div><dt>Newest commit seen</dt><dd>{{with $a.Seen}}<code>{{short .}}</code>{{else}}—{{end}}</dd></div>
+    <div><dt>Last check</dt><dd>{{if $a.LastCheck}}{{ago (unixTime $a.LastCheck)}}{{else}}—{{end}}</dd></div>
+    <div><dt>Last automatic deployment</dt><dd>{{if $a.LastTrigger}}{{ago (unixTime $a.LastTrigger)}}{{else}}—{{end}}</dd></div>
+  </dl>
+  {{with $a.LastError}}<div class="alert alert-warn mx-5 mb-5">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+</section>
+{{end}}

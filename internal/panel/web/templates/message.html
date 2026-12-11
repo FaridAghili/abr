@@ -1,0 +1,10 @@
+{{define "content"}}
+<div class="card mx-auto mt-8 max-w-lg">
+  <div class="empty">
+    <span class="empty-icon">{{icon "info"}}</span>
+    <h1 class="empty-title">{{index .Data "Heading"}}</h1>
+    <p class="text-sm">{{index .Data "Text"}}</p>
+    <div class="mt-3 btn-group justify-center"><a class="btn" href="/">{{icon "home"}}Overview</a><a class="btn" href="/apps">{{icon "apps"}}Apps</a></div>
+  </div>
+</div>
+{{end}}

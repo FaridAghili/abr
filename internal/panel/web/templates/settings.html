@@ -1,0 +1,84 @@
+{{define "content"}}{{$d := .Data}}{{$s := $d.Settings}}{{$csrf := .CSRF}}
+<div class="page-head">
+  <div><h1 class="page-title">Settings</h1><p class="page-sub">The panel{{with $d.Domain}} at <span class="font-medium text-ink">{{.}}</span>{{end}}: alerts, sign-in and sessions.</p></div>
+  <a class="btn" href="/audit">{{icon "shield"}}Audit log</a>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-2">
+  <form class="card scroll-mt-20" id="telegram" method="post" action="/settings/telegram">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head">
+      <div><h2 class="card-title flex items-center gap-2">{{icon "send"}}Telegram</h2><p class="card-sub">Alerts arrive as messages from your bot.</p></div>
+      {{if $s.Telegram.Configured}}<span class="badge badge-good">Connected</span>{{else}}<span class="badge badge-muted">Off</span>{{end}}
+    </div>
+    <div class="card-pad">
+      {{template "input" dict "Name" "token" "Label" "Bot token" "Help" (print "From @BotFather. " (or (and $d.TokenHint (print "Saved token ends in " $d.TokenHint "; leave empty to keep it.")) "")) "Example" "123456789:AAE…" "Type" "password" "Autocomplete" "off" "Optional" $s.Telegram.Token}}
+      {{template "input" dict "Name" "chat" "Label" "Chat ID" "Help" "Your user or group ID; message @userinfobot to find yours." "Example" "123456789" "Value" $s.Telegram.ChatID "Required" true}}
+      {{template "input" dict "Name" "proxy" "Label" "Proxy" "Help" "When Telegram is blocked, send through a proxy: socks5h://, socks5:// or http://." "Example" "socks5h://127.0.0.1:1080" "Value" $s.Telegram.Proxy "Optional" true}}
+      {{if or $d.Pending $d.LastErr}}
+      <div class="alert {{if $d.LastErr}}alert-warn{{else}}alert-info{{end}} mt-4">{{icon "info"}}<span class="alert-body">{{with $d.Pending}}{{.}} alert{{if ne . 1}}s{{end}} waiting to send. {{end}}{{with $d.LastErr}}Last error: {{.}}{{end}}</span></div>
+      {{else if not $d.LastSent.IsZero}}<p class="hint mt-4">Last message sent {{ago $d.LastSent}}.</p>{{end}}
+      <div class="form-actions mt-5!">
+        <button class="btn btn-primary" type="submit">Save</button>
+        {{if $s.Telegram.Configured}}<button class="btn" type="submit" formaction="/settings/test" formnovalidate>{{icon "send"}}Send a test</button>
+        <button class="btn btn-ghost" type="submit" name="clear" value="on" formnovalidate>Turn off</button>{{end}}
+      </div>
+    </div>
+  </form>
+
+  <form class="card scroll-mt-20" id="alerts" method="post" action="/settings/alerts">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head"><div><h2 class="card-title flex items-center gap-2">{{icon "bell"}}Alerts</h2><p class="card-sub">What to send to Telegram. Each kind of error is sent at most once a day.</p></div></div>
+    <div class="px-5">
+      {{template "toggle" dict "Name" "deploy_failed" "Label" "Failed deployments" "Help" "Including automatic rollbacks." "On" $s.Alerts.DeployFailed}}
+      {{template "toggle" dict "Name" "deploy_succeeded" "Label" "Successful deployments" "Help" "Every finished deployment." "On" $s.Alerts.DeploySucceeded}}
+      {{template "toggle" dict "Name" "service_failed" "Label" "Failed services" "Help" "A web, queue or other service stopped with an error." "On" $s.Alerts.ServiceFailed}}
+      {{template "toggle" dict "Name" "new_errors" "Label" "New Laravel errors" "Help" "A kind of error not seen before." "On" $s.Alerts.NewErrors}}
+      {{template "toggle" dict "Name" "backup_failed" "Label" "Failed backups" "Help" "Scheduled or manual." "On" $s.Alerts.BackupFailed}}
+      {{template "toggle" dict "Name" "login" "Label" "Sign-ins from a new address" "Help" "Someone signed in to the panel from an IP address not seen before." "On" $s.Alerts.Login}}
+      {{template "toggle" dict "Name" "disk_low" "Label" "Low disk space" "Help" "A filesystem fills above the limit below." "On" $s.Alerts.DiskLow}}
+      <div class="max-w-48 pb-1">{{template "input" dict "Name" "disk_percent" "Label" "Disk limit (%)" "Help" "From 50 to 99." "Example" "90" "Value" (print $s.Alerts.DiskPercent) "Type" "number" "Min" "50" "Max" "99" "Inputmode" "numeric"}}</div>
+    </div>
+    <div class="form-actions mt-0! px-5 py-4"><button class="btn btn-primary" type="submit">Save alerts</button></div>
+  </form>
+
+  <form class="card scroll-mt-20" id="security" method="post" action="/settings/password">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head"><div><h2 class="card-title flex items-center gap-2">{{icon "lock"}}Password</h2><p class="card-sub">Changing it signs out every other session.</p></div></div>
+    <div class="card-pad">
+      <input type="text" name="username" autocomplete="username" value="{{.User}}" hidden>
+      <div class="field"><label class="label" for="current">Current password</label><input class="input" id="current" name="current" type="password" autocomplete="current-password" required></div>
+      <div class="field"><label class="label" for="new-password">New password</label><input class="input" id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" required aria-describedby="new-password-help"><p class="hint" id="new-password-help">At least 12 characters.</p></div>
+      <div class="field"><label class="label" for="confirm">Repeat the new password</label><input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="12" required></div>
+      <div class="mt-4.5">{{template "code-input" dict "ID" "password-code"}}</div>
+      <div class="form-actions mt-5!"><button class="btn btn-primary" type="submit">Change password</button></div>
+    </div>
+  </form>
+
+  <section class="card" aria-labelledby="sessions-title">
+    <div class="card-head">
+      <div><h2 class="card-title flex items-center gap-2" id="sessions-title">{{icon "user"}}Sessions</h2><p class="card-sub">Browsers signed in as {{.User}}.</p></div>
+      {{if gt (len $d.Sessions) 1}}<form method="post" action="/settings/signout-others"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn btn-sm">Sign out others</button></form>{{end}}
+    </div>
+    <ul class="divide">
+      {{range $d.Sessions}}
+      <li class="flex items-start gap-3 px-5 py-3">
+        <span class="mt-0.5 text-muted">{{icon "globe"}}</span>
+        <span class="min-w-0 flex-1"><span class="block truncate text-sm font-medium">{{trunc .Agent 80}}</span><span class="block text-xs text-muted">{{.IP}} · active {{ago .Seen}} · signed in {{template "time" .Created}}</span></span>
+        {{if eq .Key $d.Current}}<span class="badge badge-accent">This browser</span>{{end}}
+      </li>
+      {{end}}
+    </ul>
+    <p class="hint px-5 pb-4">Lost your authenticator? Run <code>abr panel reset</code> on the server for a new setup link.</p>
+  </section>
+</div>
+
+{{if $d.AutoApps}}
+<section class="card card-pad mt-6">
+  <h2 class="card-title flex items-center gap-2">{{icon "git"}}Push to deploy</h2>
+  <p class="card-sub mt-1">On for: {{range $i, $a := $d.AutoApps}}{{if $i}}, {{end}}<a class="font-medium text-ink hover:underline" href="/apps/{{$a}}/autodeploy">{{$a}}</a>{{end}}. Set it up per app on its Push to deploy tab.</p>
+</section>
+{{end}}
+{{end}}
+
+{{define "toggle"}}<label class="switch"><span><span class="label block">{{.Label}}</span><span class="hint">{{.Help}}</span></span><input type="checkbox" name="{{.Name}}" value="on"{{if .On}} checked{{end}}></label>{{end}}

@@ -1,0 +1,32 @@
+{{define "content"}}{{$v := .Data}}{{$name := $v.App.Name}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+
+<form class="card card-pad" method="post" action="/apps/{{$name}}/artisan">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <div class="field">
+    <label class="label" for="command">Artisan command</label>
+    <div class="flex items-stretch gap-2">
+      <span class="hidden items-center rounded-[0.625rem] border border-line bg-surface-2 px-3 font-mono text-sm text-muted sm:flex">php artisan</span>
+      <input class="input font-mono" id="command" name="command" type="text" required autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="migrate:status" aria-describedby="command-help" autofocus>
+    </div>
+    <p class="hint" id="command-help">Runs once as {{$v.App.User}} in the serving release, without prompts. Example: <code>cache:clear</code></p>
+  </div>
+  <div class="mt-3 flex flex-wrap gap-2" aria-label="Common commands">
+    {{range list "about" "migrate:status" "optimize:clear" "queue:failed" "queue:retry all" "schedule:list"}}<button type="button" class="btn btn-sm font-mono" data-pick="{{.}}" data-target="command">{{.}}</button>{{end}}
+  </div>
+  <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "terminal"}}Run</button></div>
+</form>
+
+<h2 class="section-title mt-8">Recent commands</h2>
+{{with $v.Data}}
+<div class="card divide mt-3">
+  {{range .}}
+  <a class="row-link" href="/jobs/{{.ID}}">
+    <span class="min-w-0 flex-1"><span class="block truncate font-mono text-sm">{{.Title}}</span><span class="block text-xs text-muted">{{ago .Started}} · {{.User}}</span></span>
+    {{template "jobstate" .}}
+  </a>
+  {{end}}
+</div>
+{{else}}<p class="mt-2 text-sm text-muted">Commands you run here appear in this list and in jobs.</p>{{end}}
+{{end}}

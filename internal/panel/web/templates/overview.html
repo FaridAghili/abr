@@ -1,0 +1,119 @@
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Overview</h1>
+    <p class="page-sub">{{$d.Total}} app{{if ne $d.Total 1}}s{{end}} on {{.Host}}{{with $d.Groups}} · {{.}} group{{if ne . 1}}s{{end}}{{end}}</p>
+  </div>
+  <div class="btn-group">
+    <a class="btn" href="/monitor">{{icon "monitor"}}Monitor</a>
+    <a class="btn btn-primary" href="/apps/new">{{icon "plus"}}Add an app</a>
+  </div>
+</div>
+
+{{with $d.Problems}}
+<div class="mb-6 grid gap-2">
+  {{range .}}<a class="alert alert-{{.Kind}} no-underline hover:brightness-[.98]" href="{{.Link}}">{{icon "alert"}}<span class="alert-body flex-1">{{.Text}}</span>{{icon "right"}}</a>{{end}}
+</div>
+{{end}}
+
+{{template "live" $d.Live}}
+
+{{if not $d.Apps}}
+<div class="card mt-6">
+  {{template "empty" dict "Icon" "apps" "Title" "No apps yet" "Text" "Clone a Laravel or Nuxt project from GitHub, choose its domain and deploy it." "Href" "/apps/new" "Button" "Add your first app"}}
+</div>
+{{else}}
+<div class="mt-6 grid gap-6 xl:grid-cols-5">
+  <section class="card xl:col-span-3" aria-labelledby="apps-title">
+    <div class="card-head">
+      <div><h2 class="card-title" id="apps-title">Apps</h2><p class="card-sub">{{range $state, $n := $d.Counts}}<span class="mr-3 inline-flex items-center gap-1.5"><span class="dot {{if eq $state "running"}}dot-good{{else if eq $state "failed"}}dot-bad{{else if or (eq $state "degraded") (eq $state "stopped")}}dot-warn{{end}}"></span>{{$n}} {{$state}}</span>{{end}}</p></div>
+      <a class="btn btn-ghost btn-sm" href="/apps">All apps{{icon "right"}}</a>
+    </div>
+    <div class="divide">
+      {{range $d.Apps}}
+      <a class="row-link" href="/apps/{{.Name}}">
+        <span class="app-avatar app-avatar-{{.Type}}">{{slice .Name 0 1}}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block truncate font-medium">{{.Name}}</span>
+          <span class="block truncate text-xs text-muted">{{.Domain}}</span>
+        </span>
+        <span class="hidden text-right text-xs text-muted tabular sm:block"><span class="block">{{pct1 .CPU}} CPU</span><span class="block">{{bytes .Memory}}</span></span>
+        {{template "state" .State}}
+      </a>
+      {{end}}
+    </div>
+  </section>
+
+  <div class="grid content-start gap-6 xl:col-span-2">
+    <section class="card" aria-labelledby="deploys-title">
+      <div class="card-head"><h2 class="card-title" id="deploys-title">Recent deployments</h2></div>
+      {{with $d.Deployments}}
+      <div class="divide">
+        {{range .}}
+        <a class="row-link" href="/apps/{{.App}}/deployments">
+          <span class="dot {{if .Success}}dot-good{{else}}dot-bad{{end}}"></span>
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-medium">{{.App}}{{if .Rollback}} <span class="font-normal text-muted">rolled back</span>{{end}}</span>
+            <span class="block truncate text-xs text-muted">{{with .Commit}}<code>{{short .}}</code> · {{end}}{{ago .Started}}{{with .Duration}} · {{dur .}}{{end}}</span>
+          </span>
+          {{if not .Success}}<span class="badge badge-bad">Failed</span>{{end}}
+        </a>
+        {{end}}
+      </div>
+      {{else}}<p class="card-pad text-sm text-muted">No deployments yet.</p>{{end}}
+    </section>
+
+    <section class="card" aria-labelledby="jobs-title">
+      <div class="card-head"><h2 class="card-title" id="jobs-title">Recent jobs</h2><a class="btn btn-ghost btn-sm" href="/jobs">All jobs{{icon "right"}}</a></div>
+      {{with $d.Jobs}}
+      <div class="divide">
+        {{range .}}
+        <a class="row-link" href="/jobs/{{.ID}}">
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm font-medium">{{.Title}}</span>
+            <span class="block text-xs text-muted">{{ago .Started}}{{if ne .Source "panel"}} · {{.Source}}{{end}}</span>
+          </span>
+          {{template "jobstate" .}}
+        </a>
+        {{end}}
+      </div>
+      {{else}}<p class="card-pad text-sm text-muted">Deployments, backups and other work you start here appear in jobs.</p>{{end}}
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{end}}
+
+{{define "live"}}
+<section class="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" aria-label="Server usage" hx-get="/overview/live" hx-trigger="every 15s" hx-swap="outerHTML">
+  <div class="card kpi">
+    <p class="kpi-label">{{icon "cpu"}}CPU</p>
+    <p class="kpi-value">{{pct .Host.CPUPercent}}</p>
+    <p class="kpi-foot">{{.Host.Cores}} core{{if ne .Host.Cores 1}}s{{end}}</p>
+    {{if .CPU}}<div class="mt-2">{{spark .CPU 100}}</div>{{else}}{{gauge .Host.CPUPercent}}{{end}}
+  </div>
+  <div class="card kpi">
+    <p class="kpi-label">{{icon "memory"}}Memory</p>
+    <p class="kpi-value">{{pct .Host.MemoryPercent}}</p>
+    <p class="kpi-foot">{{bytes .Host.MemoryUsed}} of {{bytes .Host.MemoryTotal}}</p>
+    {{if .Memory}}<div class="mt-2">{{spark .Memory 100}}</div>{{else}}{{gauge .Host.MemoryPercent}}{{end}}
+  </div>
+  <div class="card kpi">
+    <p class="kpi-label">{{icon "wave"}}Load</p>
+    <p class="kpi-value">{{num (index .Host.Load 0)}}</p>
+    <p class="kpi-foot">{{num (index .Host.Load 1)}} · {{num (index .Host.Load 2)}} (5, 15 min)</p>
+  </div>
+  {{range $i, $f := .Filesystems}}{{if eq $i 0}}
+  <a class="card kpi no-underline hover:border-line-strong" href="/server/disk">
+    <p class="kpi-label">{{icon "disk"}}Disk {{$f.Path}}</p>
+    <p class="kpi-value">{{pct $f.UsedPercent}}</p>
+    <p class="kpi-foot">{{bytes $f.AvailableBytes}} free of {{bytes $f.CapacityBytes}}</p>
+    {{gauge $f.UsedPercent}}
+  </a>
+  {{end}}{{else}}
+  <div class="card kpi"><p class="kpi-label">{{icon "disk"}}Disk</p><p class="kpi-value">—</p></div>
+  {{end}}
+  {{with .Err}}<p class="col-span-full text-xs text-muted">Usage: {{.}}</p>{{end}}
+</section>
+{{end}}

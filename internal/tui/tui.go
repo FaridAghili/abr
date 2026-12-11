@@ -296,6 +296,8 @@ func (m *model) serverMenu() tea.Cmd {
 			return m.start(action{title: "MySQL admin · TablePlus", args: []string{"database", "--admin", "--show"}})
 		case "redis-admin":
 			return m.start(action{title: "Redis · TablePlus", args: []string{"database", "--redis-admin", "--show"}})
+		case "panel":
+			return m.panelMenu()
 		}
 		return m.home()
 	}, huh.NewGroup(huh.NewSelect[string]().Title("Server actions").Description("Set up VPS guides you through GitHub, Composer and the TablePlus login.").Options(
@@ -306,6 +308,7 @@ func (m *model) serverMenu() tea.Cmd {
 		huh.NewOption("Composer credentials", "composer"),
 		huh.NewOption("MySQL admin · TablePlus", "mysql-admin"),
 		huh.NewOption("Redis password · TablePlus", "redis-admin"),
+		huh.NewOption("Web panel", "panel"),
 		huh.NewOption("Back", "back")).Value(&selected)))
 }
 

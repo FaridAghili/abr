@@ -1,0 +1,11 @@
+# Managed by abr; edit the source template instead.
+# Bans addresses that repeatedly fail to sign in to the web panel.
+[abr-panel]
+enabled = true
+backend = systemd
+journalmatch = _SYSTEMD_UNIT=abr-panel.service
+filter = abr-panel
+port = http,https
+maxretry = 10
+findtime = 10m
+bantime = 1h

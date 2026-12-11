@@ -1,0 +1,206 @@
+{{define "head"}}
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f9">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#09090c">
+<meta name="referrer" content="same-origin">
+<meta name="robots" content="noindex, nofollow">
+{{with .CSRF}}<meta name="csrf-token" content="{{.}}">{{end}}
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"allowScriptTags":false,"selfRequestsOnly":true,"historyCacheSize":0}'>
+<title>{{.Title}} · Abr</title>
+<link rel="icon" href="{{asset "favicon.svg"}}" type="image/svg+xml">
+<link rel="preload" href="/static/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="{{asset "app.css"}}">
+<script src="{{asset "htmx.min.js"}}" defer></script>
+<script src="{{asset "app.js"}}" defer></script>
+{{end}}
+
+{{define "mark"}}<svg class="brand-mark" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="abr-g" x1="4" y1="6" x2="36" y2="34" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#06d6ff"/><stop offset=".5" stop-color="#2f7bff"/><stop offset="1" stop-color="#8b2cff"/></linearGradient></defs><rect width="40" height="40" rx="11" fill="url(#abr-g)"/><path d="M12.5 27.5h15.2a5.3 5.3 0 0 0 .6-10.6 7.4 7.4 0 0 0-14.1-1.6 5.8 5.8 0 0 0-1.7 12.2z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="m16.5 19 3 2.6-3 2.6M21.5 24.4h4" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>{{end}}
+
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+<div class="shell">
+  <aside class="sidebar" aria-label="Main">
+    <a class="brand" href="/">{{template "mark"}}<span><span class="brand-name">Abr</span><span class="brand-host block">{{.Host}}</span></span></a>
+    <nav class="grid gap-0.5" aria-label="Sections">
+      {{template "navlink" dict "Href" "/" "Icon" "home" "Label" "Overview" "On" (eq .Section "overview")}}
+      {{template "navlink" dict "Href" "/apps" "Icon" "apps" "Label" "Apps" "On" (eq .Section "apps")}}
+      {{template "navlink" dict "Href" "/groups" "Icon" "groups" "Label" "Groups" "On" (eq .Section "groups")}}
+      {{template "navlink" dict "Href" "/monitor" "Icon" "monitor" "Label" "Monitor" "On" (eq .Section "monitor")}}
+      <a class="nav-link" href="/jobs"{{if eq .Section "jobs"}} aria-current="page"{{end}}>{{icon "jobs"}}Jobs{{with .Running}}<span class="nav-count" title="{{len .}} running">{{len .}}</span>{{end}}</a>
+      <p class="nav-label">Server</p>
+      {{template "navlink" dict "Href" "/server" "Icon" "server" "Label" "Server" "On" (eq .Section "server")}}
+      {{template "navlink" dict "Href" "/server/backups" "Icon" "backup" "Label" "Backups" "On" (eq .Section "backups")}}
+      {{template "navlink" dict "Href" "/settings" "Icon" "settings" "Label" "Settings" "On" (eq .Section "settings")}}
+    </nav>
+    <div class="mt-auto grid gap-1 border-t border-line pt-3">
+      <div class="flex items-center gap-2.5 px-2.5 py-1.5 text-sm">
+        <span class="grid size-7 place-items-center rounded-full bg-surface-2 text-ink-2">{{icon "user"}}</span>
+        <span class="min-w-0 flex-1 truncate font-medium">{{.User}}</span>
+        <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn btn-ghost btn-sm btn-icon" aria-label="Sign out" title="Sign out">{{icon "logout"}}</button></form>
+      </div>
+      <p class="px-2.5 text-xs text-muted">Abr {{.Version}}{{if .DryRun}} · preview{{end}}</p>
+    </div>
+  </aside>
+  <div class="min-w-0">
+    <header class="topbar">
+      <a href="/" aria-label="Overview">{{template "mark"}}</a>
+      <span class="min-w-0 flex-1 truncate font-semibold">{{.Title}}</span>
+      {{with .Running}}<a class="badge badge-accent badge-live" href="/jobs">{{len .}} running</a>{{end}}
+    </header>
+    <main class="main" id="main">
+      <div class="page">
+        {{if .DryRun}}<div class="alert alert-info mb-4">{{icon "info"}}<span class="alert-body">Preview mode: commands describe what they would do and change nothing.</span></div>{{end}}
+        {{template "error" .}}
+        {{template "content" .}}
+      </div>
+    </main>
+  </div>
+</div>
+<nav class="tabbar" aria-label="Sections">
+  {{template "tab" dict "Href" "/" "Icon" "home" "Label" "Overview" "On" (eq .Section "overview")}}
+  {{template "tab" dict "Href" "/apps" "Icon" "apps" "Label" "Apps" "On" (eq .Section "apps")}}
+  <a class="tab-item" href="/jobs"{{if eq .Section "jobs"}} aria-current="page"{{end}}>{{icon "jobs"}}Jobs{{if .Running}}<span class="tab-dot" aria-label="Jobs running"></span>{{end}}</a>
+  {{template "tab" dict "Href" "/server" "Icon" "server" "Label" "Server" "On" (or (eq .Section "server") (eq .Section "backups"))}}
+  {{template "tab" dict "Href" "/more" "Icon" "more" "Label" "More" "On" (or (eq .Section "more") (eq .Section "settings") (eq .Section "monitor") (eq .Section "groups"))}}
+</nav>
+{{template "toast" .}}
+</body>
+</html>{{end}}
+
+{{define "bare"}}<!doctype html>
+<html lang="en">
+<head>{{template "head" .}}</head>
+<body>
+<main class="auth-bg">{{template "content" .}}</main>
+</body>
+</html>{{end}}
+
+{{define "navlink"}}<a class="nav-link" href="{{.Href}}"{{if .On}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>{{end}}
+{{define "tab"}}<a class="tab-item" href="{{.Href}}"{{if .On}} aria-current="page"{{end}}>{{icon .Icon}}{{.Label}}</a>{{end}}
+
+{{define "toast"}}
+{{with .Flash}}<div class="toast" role="status" data-autoclose>{{icon "check"}}<span>{{.}}</span></div>{{end}}
+{{end}}
+
+{{define "error"}}{{with .Error}}<div class="alert alert-bad mb-4" role="alert">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}{{end}}
+
+{{/* input: Name Label Help Example Value Type Required Optional Autocomplete Pattern Inputmode ID Min Max */}}
+{{define "input"}}
+<div class="field">
+  <label class="label" for="{{or .ID .Name}}">{{.Label}}{{if .Optional}} <span class="optional">(optional)</span>{{end}}</label>
+  <input class="input{{if eq .Type "code"}} input-code{{end}}" id="{{or .ID .Name}}" name="{{.Name}}" type="{{if eq .Type "code"}}text{{else}}{{or .Type "text"}}{{end}}"{{with .Value}} value="{{.}}"{{end}}{{with .Example}} placeholder="{{.}}"{{end}}{{if .Required}} required{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{else}} autocomplete="off"{{end}}{{with .Pattern}} pattern="{{.}}"{{end}}{{with .Inputmode}} inputmode="{{.}}"{{end}}{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}} aria-describedby="{{or .ID .Name}}-help" autocapitalize="none" spellcheck="false"{{if eq .Type "code"}} maxlength="7"{{end}}>
+  <p class="hint" id="{{or .ID .Name}}-help">{{.Help}}{{with .Example}} Example: <code>{{.}}</code>{{end}}</p>
+</div>
+{{end}}
+
+{{define "code-input"}}
+<div class="field">
+  <label class="label" for="{{or .ID "code"}}">Authenticator code</label>
+  <input class="input input-code" id="{{or .ID "code"}}" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7" required placeholder="123456" aria-describedby="{{or .ID "code"}}-help">
+  <p class="hint" id="{{or .ID "code"}}-help">{{or .Help "The 6-digit code from your authenticator app confirms this change."}}</p>
+</div>
+{{end}}
+
+{{/* confirm: ID Title Text Action Button Danger CSRF Code Fields(map) */}}
+{{define "confirm"}}
+<dialog class="modal" id="{{.ID}}" aria-labelledby="{{.ID}}-title" closedby="any">
+  <form method="post" action="{{.Action}}">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    {{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+    <div class="modal-body">
+      <h1 class="modal-title" id="{{.ID}}-title">{{.Title}}</h1>
+      <p class="modal-text">{{.Text}}</p>
+      {{if .Code}}<div class="mt-4">{{template "code-input" dict "ID" (print .ID "-code")}}</div>{{end}}
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="{{.ID}}" autofocus>Cancel</button>
+      <button type="submit" class="btn {{if .Danger}}btn-danger{{else}}btn-primary{{end}}">{{.Button}}</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+
+{{define "empty"}}
+<div class="empty">
+  <span class="empty-icon">{{icon .Icon}}</span>
+  <p class="empty-title">{{.Title}}</p>
+  <p class="max-w-sm text-sm">{{.Text}}</p>
+  {{with .Href}}<a class="btn btn-primary mt-3" href="{{.}}">{{icon "plus"}}{{$.Button}}</a>{{end}}
+</div>
+{{end}}
+
+{{define "state"}}<span class="badge {{stateOf .}}">{{title .}}</span>{{end}}
+
+{{define "jobstate"}}<span class="badge {{if .Running}}badge-accent badge-live{{else if .OK}}badge-good{{else if .Interrupted}}badge-warn{{else}}badge-bad{{end}}">{{title .Status}}</span>{{end}}
+
+{{define "time"}}{{if .IsZero}}—{{else}}<time datetime="{{iso .}}" data-local>{{when .}}</time>{{end}}{{end}}
+
+{{define "apphead"}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/apps">Apps</a>{{icon "right"}}<span>{{.App.Name}}</span></nav>
+<div class="page-head mb-4">
+  <div class="flex min-w-0 items-center gap-3.5">
+    <span class="app-avatar app-avatar-{{.App.Type}} size-11! rounded-xl! text-base!">{{slice .App.Name 0 1}}</span>
+    <div class="min-w-0">
+      <h1 class="page-title flex flex-wrap items-center gap-x-3 gap-y-1">{{.App.Name}} {{template "state" .State}}</h1>
+      <div class="meta mt-1">
+        <span>{{if eq .App.Type "laravel"}}Laravel · {{if eq .App.Web.Driver "octane"}}Octane{{else}}PHP-FPM{{end}}{{else}}Nuxt{{end}}</span>
+        <a class="inline-flex items-center gap-1 hover:text-ink" href="https://{{.App.Domain}}" target="_blank" rel="noopener noreferrer">{{icon "globe"}}{{.App.Domain}}</a>
+        {{range .Groups}}<a class="inline-flex items-center gap-1 hover:text-ink" href="/groups/{{.}}">{{icon "groups"}}{{.}}</a>{{end}}
+      </div>
+    </div>
+  </div>
+  <div class="btn-group">
+    <button type="button" class="btn btn-primary" command="show-modal" commandfor="deploy-dialog">{{icon "deploy"}}Deploy</button>
+    <button type="button" class="btn" command="show-modal" commandfor="restart-dialog">{{icon "restart"}}Restart</button>
+  </div>
+</div>
+<nav class="tabs" aria-label="{{.App.Name}}">
+  {{$tab := .Tab}}{{$name := .App.Name}}
+  {{range .Tabs}}<a class="tab" href="/apps/{{$name}}{{with index . 0}}/{{.}}{{end}}"{{if eq (index . 0) $tab}} aria-current="page"{{end}}>{{index . 1}}</a>{{end}}
+</nav>
+{{end}}
+
+{{define "appdialogs"}}
+<dialog class="modal" id="deploy-dialog" aria-labelledby="deploy-title" closedby="any">
+  <form method="post" action="/apps/{{.App.Name}}/action/deploy">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-body">
+      <h1 class="modal-title" id="deploy-title">Deploy {{.App.Name}}</h1>
+      <p class="modal-text">Build a new release while the current one keeps serving, then switch to it. A failed migration or health check rolls back automatically.</p>
+      <div class="choices mt-4">
+        <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span><span class="choice-help">Fetch from GitHub, then deploy the newest commit.</span></span></label>
+        <label class="choice"><input type="radio" name="pull" value="off"><span><span class="choice-title block">Redeploy the current code</span><span class="choice-help">Rebuild without pulling, for example after editing .env.</span></span></label>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="deploy-dialog">Cancel</button>
+      <button type="submit" class="btn btn-primary" autofocus>{{icon "deploy"}}Deploy</button>
+    </div>
+  </form>
+</dialog>
+<dialog class="modal" id="restart-dialog" aria-labelledby="restart-title" closedby="any">
+  <form method="post" action="/apps/{{.App.Name}}/action/restart">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-body">
+      <h1 class="modal-title" id="restart-title">Restart {{.App.Name}}</h1>
+      <p class="modal-text">Visitors may see brief errors while a service restarts.</p>
+      <div class="field mt-4">
+        <label class="label" for="restart-service">Service</label>
+        <select class="select" id="restart-service" name="service">
+          <option value="">All services</option>
+          {{range .ServiceNames}}<option value="{{.}}">{{title .}}</option>{{end}}
+        </select>
+        <p class="hint">Restart one service to keep the others running. Example: <code>queue</code> after changing jobs.</p>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="restart-dialog" autofocus>Cancel</button>
+      <button type="submit" class="btn btn-primary">{{icon "restart"}}Restart</button>
+    </div>
+  </form>
+</dialog>
+{{end}}

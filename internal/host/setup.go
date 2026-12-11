@@ -39,6 +39,8 @@ type SetupOptions struct {
 	SSHPort                       int // Zero discovers ports from the effective sshd configuration.
 	AdminUser                     string
 	NoFirewall, NoRedis, NoImages bool
+	// PanelDomain enables the web panel at this domain; empty leaves it as it is.
+	PanelDomain string `json:",omitempty"`
 }
 
 func (h Host) Setup(o SetupOptions) error {
@@ -257,6 +259,14 @@ func (h Host) Setup(o SetupOptions) error {
 			if err := h.write(filepath.Join(h.Manager.StateDir, "setup.json"), data, 0600); err != nil {
 				return err
 			}
+		}
+		if o.PanelDomain != "" {
+			if err := h.Manager.SetPanelDomain(o.PanelDomain, !h.DryRun); err != nil {
+				return fmt.Errorf("web panel: %w", err)
+			}
+		}
+		if err := h.refreshPanel(); err != nil {
+			return fmt.Errorf("web panel: %w", err)
 		}
 		if h.DryRun {
 			h.say("Setup preview complete; no commands executed or files changed")

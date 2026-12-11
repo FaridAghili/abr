@@ -1,0 +1,37 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+
+<form class="card card-pad mb-4 grid gap-3 sm:grid-cols-[1fr_1fr_8rem_auto] sm:items-end" method="get" action="/apps/{{$name}}/logs" hx-get="/apps/{{$name}}/logs" hx-target="#log-output" hx-push-url="true" hx-trigger="change, submit">
+  <div class="field">
+    <label class="label" for="log-type">Log</label>
+    <select class="select" id="log-type" name="type">
+      <option value="journal"{{if eq $d.Type "journal"}} selected{{end}}>Service journal</option>
+      {{if eq $v.App.Type "laravel"}}<option value="application"{{if eq $d.Type "application"}} selected{{end}}>Laravel log</option>{{end}}
+      <option value="deployment"{{if eq $d.Type "deployment"}} selected{{end}}>Last deployment</option>
+      <option value="history"{{if eq $d.Type "history"}} selected{{end}}>Deployment history</option>
+    </select>
+  </div>
+  <div class="field mt-0!" data-show-when="type=journal">
+    <label class="label" for="log-service">Service</label>
+    <select class="select" id="log-service" name="service">
+      <option value="">All services</option>
+      {{range $d.Services}}<option value="{{.}}"{{if eq . $d.Service}} selected{{end}}>{{title .}}</option>{{end}}
+    </select>
+  </div>
+  <div class="field mt-0!">
+    <label class="label" for="log-lines">Lines</label>
+    <input class="input" id="log-lines" name="lines" type="number" inputmode="numeric" min="10" max="1000" step="10" value="{{$d.Lines}}">
+  </div>
+  <div class="flex gap-2">
+    <button class="btn" type="submit">{{icon "refresh"}}<span class="htmx-hide">Show</span><span class="htmx-indicator spinner"></span></button>
+    <button class="btn" type="button" data-follow="log-output" data-url="/apps/{{$name}}/logs/follow" aria-pressed="false" data-show-when="type=journal">{{icon "play"}}<span>Follow live</span></button>
+  </div>
+</form>
+<div id="log-output">{{template "output" $d}}</div>
+{{end}}
+
+{{define "output"}}
+{{with .Err}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+{{if .Output}}<div class="output">{{blocks .Output}}</div>{{else if not .Err}}<div class="card">{{template "empty" dict "Icon" "logs" "Title" "Nothing logged" "Text" "This log has no lines yet."}}</div>{{end}}
+{{end}}

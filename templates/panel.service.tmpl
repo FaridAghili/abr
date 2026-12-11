@@ -1,0 +1,21 @@
+# Managed by abr; edit the source template instead.
+# The web panel. Caddy serves it at the panel domain through a local socket.
+# Long operations run as child processes, which keep running and record their
+# result when the panel restarts (KillMode=process).
+[Unit]
+Description=Abr web panel
+After=network-online.target caddy.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart={{unit .Binary}} --config {{unit .Config}} --state-dir {{unit .StateDir}} --templates-dir {{unit .TemplatesDir}} --apps-dir {{unit .AppsDir}} panel serve
+Restart=on-failure
+RestartSec=2s
+KillMode=process
+UMask=0077
+RuntimeDirectory=abr-panel
+RuntimeDirectoryMode=0750
+
+[Install]
+WantedBy=multi-user.target

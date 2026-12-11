@@ -1,0 +1,76 @@
+{{define "content"}}{{$d := .Data}}{{$g := $d.Group}}{{$csrf := .CSRF}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/groups">Groups</a>{{icon "right"}}<span>{{$g.Name}}</span></nav>
+<div class="page-head">
+  <div>
+    <h1 class="page-title">{{$g.Name}}</h1>
+    <p class="page-sub">{{len $g.Apps}} app{{if ne (len $g.Apps) 1}}s{{end}}, deployed in this order</p>
+  </div>
+  <div class="btn-group">
+    <button type="button" class="btn btn-primary" command="show-modal" commandfor="group-deploy">{{icon "deploy"}}Deploy</button>
+    <form method="post" action="/groups/{{$g.Name}}/restart"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn">{{icon "restart"}}Restart</button></form>
+    <form method="post" action="/groups/{{$g.Name}}/status"><input type="hidden" name="_csrf" value="{{$csrf}}"><button class="btn">{{icon "info"}}Status</button></form>
+  </div>
+</div>
+
+<div class="grid gap-6 lg:grid-cols-3">
+  <form class="card lg:col-span-2" method="post" action="/groups/{{$g.Name}}/apps">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="card-head"><div><h2 class="card-title">Apps and order</h2><p class="card-sub">Move apps up or down; an API usually deploys before its frontend.</p></div></div>
+    <ol class="order-list" id="group-order">
+      {{range $i, $a := $g.Apps}}{{template "order-item" dict "Name" $a "N" (add $i 1)}}{{end}}
+    </ol>
+    {{if $d.Others}}
+    <div class="border-t border-line px-5 py-4">
+      <p class="text-xs font-medium text-muted">Add an app</p>
+      <div class="mt-2 flex flex-wrap gap-2">{{range $d.Others}}<button type="button" class="btn btn-sm" data-add-to="group-order" data-app="{{.}}">{{icon "plus"}}{{.}}</button>{{end}}</div>
+    </div>
+    {{end}}
+    <div class="border-t border-line px-5 py-4"><button class="btn btn-primary" type="submit">Save</button></div>
+  </form>
+
+  <div class="grid content-start gap-6">
+    <form class="card card-pad" method="post" action="/groups/{{$g.Name}}/rename">
+      <input type="hidden" name="_csrf" value="{{$csrf}}">
+      {{template "input" dict "ID" "rename" "Name" "name" "Label" "Rename" "Help" "Lowercase letters, digits and hyphens." "Example" "store" "Value" $g.Name "Required" true "Pattern" "[a-z][a-z0-9-]{0,30}"}}
+      <div class="form-actions mt-4!"><button class="btn" type="submit">Rename</button></div>
+    </form>
+    <section class="card card-pad danger-zone">
+      <h2 class="card-title">Delete the group</h2>
+      <p class="card-sub mt-1">The apps stay as they are.</p>
+      <button type="button" class="btn btn-danger mt-4" command="show-modal" commandfor="group-delete">{{icon "trash"}}Delete</button>
+    </section>
+  </div>
+</div>
+
+<template id="order-item">{{template "order-item" dict "Name" "" "N" 0}}</template>
+
+<dialog class="modal" id="group-deploy" aria-labelledby="group-deploy-title" closedby="any">
+  <form method="post" action="/groups/{{$g.Name}}/deploy">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="modal-body">
+      <h1 class="modal-title" id="group-deploy-title">Deploy {{$g.Name}}</h1>
+      <p class="modal-text">{{join $g.Apps " → "}}. A failed app stops the apps after it.</p>
+      <div class="choices mt-4">
+        <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span></span></label>
+        <label class="choice"><input type="radio" name="pull" value="off"><span><span class="choice-title block">Redeploy the current code</span></span></label>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="group-deploy">Cancel</button>
+      <button type="submit" class="btn btn-primary" autofocus>{{icon "deploy"}}Deploy</button>
+    </div>
+  </form>
+</dialog>
+{{template "confirm" dict "ID" "group-delete" "Title" (print "Delete group " $g.Name) "Text" "The group is removed; its apps keep running." "Action" (print "/groups/" $g.Name "/delete") "Button" "Delete" "Danger" true "CSRF" $csrf}}
+{{end}}
+
+{{define "order-item"}}
+<li>
+  <input type="hidden" name="order" value="{{.Name}}">
+  <span class="step-num">{{.N}}</span>
+  <span class="order-name min-w-0 flex-1 truncate font-medium">{{.Name}}</span>
+  <button type="button" class="btn btn-ghost btn-sm btn-icon" data-move="up" aria-label="Move up">{{icon "up"}}</button>
+  <button type="button" class="btn btn-ghost btn-sm btn-icon" data-move="down" aria-label="Move down">{{icon "down"}}</button>
+  <button type="button" class="btn btn-ghost btn-sm btn-icon" data-move="remove" aria-label="Take out of the group">{{icon "x"}}</button>
+</li>
+{{end}}

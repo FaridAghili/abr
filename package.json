@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "description": "Builds the web panel's stylesheet; Abr itself builds with Go alone.",
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}

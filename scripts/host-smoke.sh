@@ -1258,9 +1258,44 @@ sudo mkdir -p /srv/apps/fixture-php/public /srv/apps/fixture-php/storage/app/pub
 abr_ci register --name fixture-php --type laravel --domain fixture-php.localhost
 abr_ci remove fixture-php --purge --yes
 abr_ci doctor
+# The web panel: its own Caddy site over a private socket, a Fail2ban jail
+# and a one-time setup link; repeated setup below must keep it running.
+panel_curl() {
+  curl --silent --show-error --insecure --resolve panel.localhost:443:127.0.0.1 "$@"
+}
+panel_output=$(abr_ci panel enable --domain panel.localhost)
+printf '%s\n' "$panel_output"
+panel_link=$(printf '%s\n' "$panel_output" | grep -oE 'https://panel\.localhost/setup/[A-Za-z0-9_-]+')
+sudo systemctl is-active --quiet abr-panel.service
+sudo test -S /run/abr-panel/panel.sock
+[[ $(sudo stat -c '%a %U %G' /run/abr-panel/panel.sock) == '660 root caddy' ]]
+panel_curl --fail --retry 10 --retry-all-errors --retry-delay 1 https://panel.localhost/healthz | grep -Fx ok
+panel_curl --fail "$panel_link" | grep -F 'Add Abr to your authenticator'
+[[ $(panel_curl -o /dev/null --write-out '%{http_code}' https://panel.localhost/apps) == 303 ]]
+panel_curl -D - -o /dev/null https://panel.localhost/login | grep -i '^content-security-policy:.*script-src .self.'
+if [[ -d /etc/fail2ban ]]; then
+  for attempt in 1 2 3 4 5; do
+    sudo fail2ban-client status abr-panel >/dev/null 2>&1 && break
+    sleep 1
+  done
+  sudo fail2ban-client status abr-panel
+fi
+abr_ci panel status | grep -F active
 # Repeated setup must allow its recorded loopback account, retain its password,
 # and leave other apps' retained databases intact.
 abr_ci setup --hostname abr-ci-vps --no-firewall --ssh-port 22 --admin-user root
+sudo systemctl is-active --quiet abr-panel.service
+panel_curl --fail --retry 10 --retry-all-errors --retry-delay 1 https://panel.localhost/healthz | grep -Fx ok
+fixture_refused 'add --yes to confirm' panel disable --purge
+abr_ci panel disable --purge --yes
+if sudo systemctl is-active --quiet abr-panel.service; then
+  echo 'Disabled panel kept running' >&2; exit 1
+fi
+for path in /etc/systemd/system/abr-panel.service /etc/caddy/abr.d/abr-_panel.caddy /etc/fail2ban/jail.d/abr-panel.local /var/lib/abr-ci/panel; do
+  if sudo test -e "$path"; then
+    echo "Disabled panel left $path" >&2; exit 1
+  fi
+done
 swapon --show=NAME --noheadings | grep -Fx /swapfile
 fixture_shell
 sudo cmp /root/.zshrc.pre-abr "$abr_binary_directory/zshrc-before"

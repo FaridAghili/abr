@@ -1,0 +1,17 @@
+{{define "content"}}
+<div class="page-head"><h1 class="page-title">More</h1></div>
+<div class="card divide">
+  {{template "morelink" dict "Href" "/monitor" "Icon" "monitor" "Title" "Monitor" "Text" "CPU, memory, load and disk over time"}}
+  {{template "morelink" dict "Href" "/groups" "Icon" "groups" "Title" "Groups" "Text" "Deploy and restart related apps together"}}
+  {{template "morelink" dict "Href" "/server/backups" "Icon" "backup" "Title" "Backups" "Text" "Back up, schedule and restore apps"}}
+  {{template "morelink" dict "Href" "/settings" "Icon" "settings" "Title" "Settings" "Text" "Telegram alerts, password and sessions"}}
+  {{template "morelink" dict "Href" "/audit" "Icon" "shield" "Title" "Audit log" "Text" "Who changed what, and when"}}
+</div>
+<div class="card mt-6 card-pad flex items-center gap-3">
+  <span class="grid size-9 place-items-center rounded-full bg-surface-2 text-ink-2">{{icon "user"}}</span>
+  <div class="min-w-0 flex-1"><p class="font-medium">{{.User}}</p><p class="text-xs text-muted">Abr {{.Version}} · {{.Host}}</p></div>
+  <form method="post" action="/logout"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button class="btn">{{icon "logout"}}Sign out</button></form>
+</div>
+{{end}}
+
+{{define "morelink"}}<a class="row-link" href="{{.Href}}"><span class="grid size-9 place-items-center rounded-lg bg-surface-2 text-ink-2">{{icon .Icon}}</span><span class="min-w-0 flex-1"><span class="block font-medium">{{.Title}}</span><span class="block text-sm text-muted">{{.Text}}</span></span>{{icon "right"}}</a>{{end}}

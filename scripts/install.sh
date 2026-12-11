@@ -26,9 +26,13 @@ done
   sha256sum --check --strict --ignore-missing SHA256SUMS
 )
 
-if [[ $EUID == 0 ]]; then
-  install -o root -g root -m 755 "$abr_install_directory/abr-linux-amd64" /usr/local/bin/abr
-else
-  sudo install -o root -g root -m 755 "$abr_install_directory/abr-linux-amd64" /usr/local/bin/abr
+abr_sudo=()
+if [[ $EUID != 0 ]]; then
+  abr_sudo=(sudo)
+fi
+"${abr_sudo[@]}" install -o root -g root -m 755 "$abr_install_directory/abr-linux-amd64" /usr/local/bin/abr
+# A running web panel restarts on the new executable.
+if systemctl is-active --quiet abr-panel.service 2>/dev/null; then
+  "${abr_sudo[@]}" systemctl restart abr-panel.service
 fi
 printf 'Installed Abr %s to /usr/local/bin/abr. Next: abr setup --dry-run\n' "$abr_release_tag"

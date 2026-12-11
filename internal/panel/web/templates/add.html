@@ -1,0 +1,28 @@
+{{define "content"}}{{$d := .Data}}
+<nav class="crumbs" aria-label="Breadcrumb"><a href="/apps">Apps</a>{{icon "right"}}<span>Add an app</span></nav>
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Add an app</h1>
+    <p class="page-sub">Clone the project, choose its settings, prepare .env, then deploy.</p>
+  </div>
+</div>
+<ol class="steps mb-6" aria-label="Steps">
+  <li class="current flex items-center gap-2"><span class="step-num">1</span>Clone</li><li aria-hidden="true">{{icon "right"}}</li>
+  <li class="flex items-center gap-2"><span class="step-num">2</span>Settings</li><li aria-hidden="true">{{icon "right"}}</li>
+  <li class="flex items-center gap-2"><span class="step-num">3</span>.env</li><li aria-hidden="true">{{icon "right"}}</li>
+  <li class="flex items-center gap-2"><span class="step-num">4</span>Deploy</li>
+</ol>
+<div class="grid gap-6 lg:grid-cols-3">
+  <form class="card card-pad lg:col-span-2" method="post" action="/apps/new/clone">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    {{template "input" dict "Name" "repository" "Label" "GitHub repository" "Help" "The SSH address from the repository's Code button. Add the server's GitHub key to the repository first." "Example" "git@github.com:owner/shop.git" "Required" true "Autocomplete" "off"}}
+    {{template "input" dict "Name" "name" "Label" "App name" "Help" (print "Lowercase letters, digits and hyphens. The project goes to " $d.AppsDir "/NAME.") "Example" "shop" "Required" true "Pattern" "[a-z][a-z0-9-]{0,30}"}}
+    <div class="form-actions"><button class="btn btn-primary" type="submit">{{icon "git"}}Clone</button><a class="btn btn-ghost" href="/apps/new/register">The project is already on the server</a></div>
+  </form>
+  <aside class="card card-pad text-sm">
+    <h2 class="card-title flex items-center gap-2">{{icon "key"}}GitHub access</h2>
+    <p class="mt-2 text-ink-2">The server clones with its own SSH key. Add it as a deploy key of the repository, or to a GitHub account with access.</p>
+    <a class="btn btn-sm mt-4" href="/server/credentials">Show the server's key</a>
+  </aside>
+</div>
+{{end}}

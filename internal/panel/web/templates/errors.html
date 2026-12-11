@@ -1,0 +1,35 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+
+<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+  <nav class="segmented" aria-label="Since">
+    {{range list (list "1h" "1 hour") (list "24h" "24 hours") (list "7d" "7 days") (list "deploy" "Last deploy")}}<a href="/apps/{{$name}}/errors?since={{index . 0}}{{with $d.Query}}&amp;q={{query .}}{{end}}"{{if eq (index . 0) $d.Since}} aria-current="true"{{end}}>{{index . 1}}</a>{{end}}
+  </nav>
+  <form class="flex w-full gap-2 sm:w-auto" method="get" action="/apps/{{$name}}/errors" role="search">
+    <input type="hidden" name="since" value="{{$d.Since}}">
+    <label class="sr-only" for="q">Search errors</label>
+    <input class="input min-h-10! sm:w-64" id="q" name="q" type="search" value="{{$d.Query}}" placeholder="Search errors">
+    <button class="btn btn-icon" type="submit" aria-label="Search">{{icon "search"}}</button>
+  </form>
+</div>
+{{with $d.Err}}<div class="alert alert-warn mb-4">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+{{if $d.Groups}}
+<p class="mb-3 text-sm text-muted">{{len $d.Groups}} kind{{if ne (len $d.Groups) 1}}s{{end}} of error{{with $d.NewCount}} · <span class="font-medium text-warn">{{.}} new since the last deployment</span>{{end}}{{with $d.Deployed}} (deployed {{template "time" .}}){{end}}</p>
+<div class="card divide">
+  {{range $d.Groups}}
+  <a class="row-link items-start!" href="/apps/{{$name}}/errors/{{.ID}}?since={{$d.Since}}">
+    <span class="mt-0.5 grid size-9 shrink-0 place-items-center rounded-lg {{if severe .Level}}bg-bad-soft text-bad{{else}}bg-warn-soft text-warn{{end}}">{{icon "bug"}}</span>
+    <span class="min-w-0 flex-1">
+      <span class="flex flex-wrap items-center gap-2"><span class="truncate font-medium">{{.Title}}</span>{{if .New}}<span class="badge badge-warn">New</span>{{end}}</span>
+      <span class="mt-0.5 block text-sm text-ink-2 line-clamp-2">{{.Message}}</span>
+      <span class="mt-1 block truncate text-xs text-muted">{{with .Location}}<span class="font-mono">{{.}}</span> · {{end}}last {{ago .Last}}</span>
+    </span>
+    <span class="text-right"><span class="block text-lg font-semibold tabular">{{.Count}}</span><span class="block text-xs text-muted">times</span></span>
+  </a>
+  {{end}}
+</div>
+{{else if not $d.Err}}
+<div class="card">{{template "empty" dict "Icon" "check" "Title" "No errors" "Text" (print "The Laravel log has no errors in this range" (or (and $d.Query " that match the search") "") ".")}}</div>
+{{end}}
+{{end}}

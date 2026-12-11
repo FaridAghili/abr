@@ -1,0 +1,53 @@
+{{define "content"}}{{$apps := .Data}}
+<div class="page-head">
+  <div>
+    <h1 class="page-title">Apps</h1>
+    <p class="page-sub">{{len $apps}} app{{if ne (len $apps) 1}}s{{end}} under /srv/apps</p>
+  </div>
+  <div class="btn-group">
+    {{if $apps}}<button type="button" class="btn" command="show-modal" commandfor="deploy-all">{{icon "deploy"}}Deploy all</button>{{end}}
+    <a class="btn btn-primary" href="/apps/new">{{icon "plus"}}Add an app</a>
+  </div>
+</div>
+{{if not $apps}}
+<div class="card">{{template "empty" dict "Icon" "apps" "Title" "No apps yet" "Text" "Clone a Laravel or Nuxt project from GitHub, choose its domain and deploy it." "Href" "/apps/new" "Button" "Add your first app"}}</div>
+{{else}}
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+  {{range $apps}}
+  <a class="card app-card" href="/apps/{{.Name}}">
+    <div class="flex items-center gap-3">
+      <span class="app-avatar app-avatar-{{.Type}}">{{slice .Name 0 1}}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block truncate font-semibold">{{.Name}}</span>
+        <span class="block truncate text-xs text-muted">{{.Domain}}</span>
+      </span>
+      {{template "state" .State}}
+    </div>
+    {{if .Spark}}<div aria-hidden="true">{{spark .Spark 0}}</div>{{end}}
+    <div class="meta">
+      <span>{{if eq .Type "laravel"}}Laravel{{if eq .Web.Driver "octane"}} · Octane{{end}}{{else}}Nuxt{{end}}</span>
+      <span class="tabular">{{icon "cpu"}}{{pct1 .CPU}}</span>
+      <span class="tabular">{{icon "memory"}}{{bytes .Memory}}</span>
+    </div>
+  </a>
+  {{end}}
+</div>
+<dialog class="modal" id="deploy-all" aria-labelledby="deploy-all-title" closedby="any">
+  <form method="post" action="/server/action/deploy">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-body">
+      <h1 class="modal-title" id="deploy-all-title">Deploy every app</h1>
+      <p class="modal-text">Apps deploy one after another. Each keeps serving its current release until its new one is ready.</p>
+      <div class="choices mt-4">
+        <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span><span class="choice-help">Fetch every app from GitHub first.</span></span></label>
+        <label class="choice"><input type="radio" name="pull" value="off"><span><span class="choice-title block">Redeploy the current code</span><span class="choice-help">Rebuild without pulling.</span></span></label>
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="deploy-all">Cancel</button>
+      <button type="submit" class="btn btn-primary" autofocus>{{icon "deploy"}}Deploy all</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}

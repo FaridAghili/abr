@@ -1,0 +1,89 @@
+{{define "content"}}{{$v := .Data}}{{$d := $v.Data}}{{$name := $v.App.Name}}
+{{template "apphead" $v}}
+{{template "appdialogs" dict "App" $v.App "CSRF" .CSRF "ServiceNames" $v.ServiceNames}}
+
+{{if $d.Setup}}
+<div class="alert alert-info mb-6">{{icon "info"}}<div class="alert-body flex-1"><p class="font-medium">Next: deploy {{$name}} for the first time</p><p class="mt-0.5 text-ink-2">Check .env first, then deploy. Abr builds the release, runs migrations, starts the services and gets the HTTPS certificate.</p><div class="btn-group mt-3"><a class="btn btn-sm" href="/apps/{{$name}}/env">{{icon "key"}}Review .env</a><button type="button" class="btn btn-sm btn-primary" command="show-modal" commandfor="deploy-dialog">{{icon "deploy"}}Deploy now</button></div></div></div>
+{{end}}
+
+<div class="grid gap-6 xl:grid-cols-3">
+  <div class="grid content-start gap-6 xl:col-span-2">
+    <div hx-get="/apps/{{$name}}/live" hx-trigger="load, every 10s" hx-swap="innerHTML">
+      <div class="grid grid-cols-3 gap-3">{{range list "CPU" "Memory" "Processes"}}<div class="card kpi"><p class="kpi-label">{{.}}</p><p class="kpi-value text-muted">…</p></div>{{end}}</div>
+    </div>
+    <div class="grid gap-4 md:grid-cols-2">
+      {{range $d.Series}}{{template "chartcard" dict "Series" . "Since" $d.Since "Until" $d.Until}}{{end}}
+    </div>
+    <section aria-labelledby="status-title">
+      <div class="mb-3 flex items-center justify-between"><h2 class="section-title" id="status-title">Status</h2><a class="btn btn-ghost btn-sm" href="/apps/{{$name}}/logs">{{icon "logs"}}Logs</a></div>
+      {{with $d.StatusErr}}<div class="alert alert-warn mb-3">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}
+      <div class="output">{{blocks $d.Status}}</div>
+    </section>
+  </div>
+
+  <div class="grid content-start gap-6">
+    <section class="card" aria-labelledby="domains-title">
+      <div class="card-head"><h2 class="card-title" id="domains-title">Domains</h2><a class="btn btn-ghost btn-sm" href="/apps/{{$name}}/settings#domains">Edit</a></div>
+      <ul class="divide">
+        {{range $i, $domain := $d.Domains}}<li><a class="row-link py-2.5!" href="https://{{$domain}}" target="_blank" rel="noopener noreferrer">{{icon "globe"}}<span class="min-w-0 flex-1 truncate text-sm">{{$domain}}</span>{{if eq $i 0}}<span class="badge badge-plain">Main</span>{{end}}{{icon "external"}}</a></li>{{end}}
+        {{with $v.App.Reverb.Domain}}<li><a class="row-link py-2.5!" href="https://{{.}}" target="_blank" rel="noopener noreferrer">{{icon "wave"}}<span class="min-w-0 flex-1 truncate text-sm">{{.}}</span><span class="badge badge-plain">Reverb</span></a></li>{{end}}
+      </ul>
+    </section>
+
+    <section class="card" aria-labelledby="release-title">
+      <div class="card-head">
+        <h2 class="card-title" id="release-title">Release</h2>
+        {{if $d.Releases}}<button type="button" class="btn btn-sm" command="show-modal" commandfor="rollback-dialog">{{icon "rollback"}}Roll back</button>{{end}}
+      </div>
+      <div class="card-pad py-4!">
+        {{with $d.Live}}<p class="text-xs text-muted">Serving</p><p class="mt-0.5 font-mono text-sm break-all">{{.}}</p>{{else}}<p class="text-sm text-muted">Not deployed yet.</p>{{end}}
+        {{with $d.Releases}}<p class="mt-2 text-xs text-muted">{{len .}} older release{{if ne (len .) 1}}s{{end}} kept for rollback</p>{{end}}
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="deploys-title">
+      <div class="card-head"><h2 class="card-title" id="deploys-title">Deployments</h2><a class="btn btn-ghost btn-sm" href="/apps/{{$name}}/deployments">All{{icon "right"}}</a></div>
+      {{with $d.Deployments}}
+      <ul class="divide">{{range .}}{{template "deployrow" .}}{{end}}</ul>
+      {{else}}<p class="card-pad text-sm text-muted">No deployments yet.</p>{{end}}
+    </section>
+
+    <a class="card card-pad flex items-center gap-3 no-underline hover:border-line-strong" href="/apps/{{$name}}/autodeploy">
+      <span class="grid size-9 place-items-center rounded-lg bg-surface-2 text-ink-2">{{icon "git"}}</span>
+      <span class="min-w-0 flex-1"><span class="block text-sm font-medium">Push to deploy</span><span class="block text-xs text-muted">{{if $d.Auto.Webhook}}GitHub webhook{{if $d.Auto.Poll}} and polling{{end}}{{else if $d.Auto.Poll}}Polling every {{$d.Auto.Interval}} min{{else}}Off: deploy by hand{{end}}</span></span>
+      {{if $d.Auto.On}}<span class="badge badge-good">On</span>{{else}}<span class="badge badge-muted">Off</span>{{end}}
+    </a>
+  </div>
+</div>
+
+{{if $d.Releases}}
+<dialog class="modal" id="rollback-dialog" aria-labelledby="rollback-title" closedby="any">
+  <form method="post" action="/apps/{{$name}}/action/rollback">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-body">
+      <h1 class="modal-title" id="rollback-title">Roll back {{$name}}</h1>
+      <p class="modal-text">Serve an earlier release again. Database migrations are not reversed.</p>
+      <div class="choices mt-4 max-h-72 overflow-y-auto">
+        {{range $i, $r := $d.Releases}}<label class="choice"><input type="radio" name="release" value="{{$r}}"{{if eq $i 0}} checked{{end}}><span class="min-w-0"><span class="choice-title block font-mono break-all">{{$r}}</span>{{if eq $i 0}}<span class="choice-help">The previous release</span>{{end}}</span></label>{{end}}
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button type="button" class="btn" command="close" commandfor="rollback-dialog" autofocus>Cancel</button>
+      <button type="submit" class="btn btn-primary">{{icon "rollback"}}Roll back</button>
+    </div>
+  </form>
+</dialog>
+{{end}}
+{{end}}
+
+{{define "live"}}
+{{if .Found}}
+<div class="grid grid-cols-3 gap-3">
+  <div class="card kpi"><p class="kpi-label">{{icon "cpu"}}CPU</p><p class="kpi-value">{{pct1 .App.CPUPercent}}</p></div>
+  <div class="card kpi"><p class="kpi-label">{{icon "memory"}}Memory</p><p class="kpi-value">{{bytes .App.MemoryBytes}}</p><p class="kpi-foot">{{pct1 .App.MemoryPercent}} of the server</p></div>
+  <div class="card kpi"><p class="kpi-label">{{icon "jobs"}}Processes</p><p class="kpi-value">{{.App.Processes}}</p><p class="kpi-foot">{{.App.Threads}} threads</p></div>
+</div>
+{{else}}
+<div class="card kpi text-sm text-muted">{{with .Err}}{{.}}{{else}}No processes are running for this app.{{end}}</div>
+{{end}}
+{{end}}

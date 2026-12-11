@@ -213,15 +213,18 @@ func (m *model) setupForm() tea.Cmd {
 	m.context, m.notice = "", ""
 	ssh := "0"
 	var admin string
-	var hostname string
+	var hostname, panel string
 	var extra bool
 	rr := m.options.RoadRunnerVersion
 	features := []string{"redis", "images", "firewall"}
 	return m.setForm("form", "Set up VPS", func() tea.Cmd {
 		if !extra {
-			ssh, admin, rr, features = "0", "", m.options.RoadRunnerVersion, []string{"redis", "images", "firewall"}
+			ssh, admin, rr, features, panel = "0", "", m.options.RoadRunnerVersion, []string{"redis", "images", "firewall"}, ""
 		}
 		args := []string{"setup", "--hostname", hostname, "--ssh-port", ssh, "--roadrunner-version", rr}
+		if panel = strings.ToLower(strings.TrimSpace(panel)); panel != "" {
+			args = append(args, "--panel-domain", panel)
+		}
 		if admin != "" {
 			args = append(args, "--admin-user", admin)
 		}
@@ -242,7 +245,8 @@ func (m *model) setupForm() tea.Cmd {
 		}
 		return nil
 	})).WithHideFunc(func() bool { return !extra }), huh.NewGroup(textInput("RoadRunner version", "Use latest for the stable Octane-compatible 3.x runtime, or choose a version.", "latest", &rr).Validate(required)).WithHideFunc(func() bool { return !extra }),
-		huh.NewGroup(huh.NewMultiSelect[string]().Height(8).Title("Additional tools").Description("Included by default; deselect tools you do not need.\nExample: keep Redis for caching and queues.").Options(huh.NewOption("Redis", "redis"), huh.NewOption("Image-processing tools", "images"), huh.NewOption("Firewall · SSH and HTTPS", "firewall")).Value(&features)).WithHideFunc(func() bool { return !extra }))
+		huh.NewGroup(huh.NewMultiSelect[string]().Height(8).Title("Additional tools").Description("Included by default; deselect tools you do not need.\nExample: keep Redis for caching and queues.").Options(huh.NewOption("Redis", "redis"), huh.NewOption("Image-processing tools", "images"), huh.NewOption("Firewall · SSH and HTTPS", "firewall")).Value(&features)).WithHideFunc(func() bool { return !extra }),
+		huh.NewGroup(textInput("Web panel domain (optional)", "Manage the server in a browser at its own domain. Point its DNS here first; blank skips it.", "panel.example.com", &panel).Validate(panelDomain)).WithHideFunc(func() bool { return !extra }))
 }
 
 func (m *model) databaseBackupForm(name string) tea.Cmd {
