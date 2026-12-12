@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -604,5 +605,34 @@ func TestDownsampleAveragesBuckets(t *testing.T) {
 		if p[1] != 5 {
 			t.Fatalf("bucket average %v", p)
 		}
+	}
+}
+
+func TestComposerProxyIsSavedByCommandAndShown(t *testing.T) {
+	p := newTestPanel(t)
+	for proxy, want := range map[string]string{"socks5h://127.0.0.1:1080": "socks5h://127.0.0.1:1080", "": "off"} {
+		w := p.do("POST", "/server/action/composer-proxy", url.Values{"_csrf": {p.csrf}, "proxy": {proxy}})
+		if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/jobs/") {
+			t.Fatalf("save %q: %d %q", proxy, w.Code, w.Header().Get("Location"))
+		}
+		job := waitJob(t, p, strings.TrimPrefix(w.Header().Get("Location"), "/jobs/"))
+		if !slices.Equal(job.Commands[0], []string{"composer", "proxy", want}) {
+			t.Fatalf("save %q ran %v", proxy, job.Commands)
+		}
+	}
+	for _, proxy := range []string{"127.0.0.1:1080", "socks5h://user:secret@127.0.0.1:1080"} {
+		w := p.do("POST", "/server/action/composer-proxy", url.Values{"_csrf": {p.csrf}, "proxy": {proxy}})
+		if strings.HasPrefix(w.Header().Get("Location"), "/jobs/") {
+			t.Fatalf("proxy %q accepted", proxy)
+		}
+	}
+	if p.settings.get().Telegram.Proxy != "" {
+		t.Fatal("the Composer proxy changed Telegram's")
+	}
+	if err := os.WriteFile(filepath.Join(p.state, "composer-proxy"), []byte("socks5h://127.0.0.1:1080\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if w := p.do("GET", "/server/credentials", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `value="socks5h://127.0.0.1:1080"`) {
+		t.Fatalf("saved proxy not shown: %d", w.Code)
 	}
 }

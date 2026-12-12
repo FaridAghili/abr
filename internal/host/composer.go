@@ -3,6 +3,7 @@ package host
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -60,6 +61,73 @@ func (h Host) ComposerAuth(repository, username, password string) error {
 		h.say("Saved shared Composer credentials for %s; future deployments reuse them", repository)
 		return nil
 	})
+}
+
+func (h Host) composerProxyPath() string {
+	return filepath.Join(h.Manager.StateDir, "composer-proxy")
+}
+
+// ComposerProxy saves the proxy that package downloads fall back to when a
+// direct download fails; empty removes it.
+func (h Host) ComposerProxy(proxy string) error {
+	if proxy != "" {
+		if err := validComposerProxy(proxy); err != nil {
+			return err
+		}
+	}
+	return h.locked(func() error {
+		if h.DryRun {
+			if proxy == "" {
+				h.say("Would remove the Composer download proxy")
+			} else {
+				h.say("Would retry failed Composer downloads through %s", proxy)
+			}
+			return nil
+		}
+		if proxy == "" {
+			if err := h.removeFile(h.composerProxyPath()); err != nil {
+				return err
+			}
+			h.say("Removed the Composer download proxy; packages download directly")
+			return nil
+		}
+		if err := h.write(h.composerProxyPath(), []byte(proxy+"\n"), 0600); err != nil {
+			return err
+		}
+		h.say("Saved the Composer download proxy; only downloads that fail directly use %s", proxy)
+		return nil
+	})
+}
+
+// The proxy is passed to Composer in its environment, which appears in process
+// arguments, so it cannot hold a password.
+func validComposerProxy(proxy string) error {
+	u, err := url.Parse(proxy)
+	if err != nil || u.Hostname() == "" || u.Port() == "" || (u.Scheme != "http" && u.Scheme != "https" && u.Scheme != "socks5" && u.Scheme != "socks5h") {
+		return fmt.Errorf("use a proxy URL with a port, such as socks5h://127.0.0.1:1080 or http://127.0.0.1:8080")
+	}
+	if u.User != nil {
+		return fmt.Errorf("the Composer proxy cannot use a username or password")
+	}
+	if proxy != u.Scheme+"://"+u.Host {
+		return fmt.Errorf("the proxy URL takes no path")
+	}
+	return nil
+}
+
+func (h Host) composerProxy() (string, error) {
+	if _, err := os.Lstat(h.path(h.composerProxyPath())); os.IsNotExist(err) {
+		return "", nil
+	}
+	data, err := h.read(h.composerProxyPath())
+	if err != nil {
+		return "", fmt.Errorf("read the Composer proxy: %w", err)
+	}
+	proxy := strings.TrimSpace(string(data))
+	if err := validComposerProxy(proxy); err != nil {
+		return "", fmt.Errorf("saved Composer proxy: %w", err)
+	}
+	return proxy, nil
 }
 
 func (h Host) writeComposerGuard() error {

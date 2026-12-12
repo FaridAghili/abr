@@ -49,6 +49,12 @@ deletes it.
 
 ## Also in this release
 
+- **Composer downloads survive bad connections.** Interrupted downloads are
+  retried, keeping the packages that already arrived. An optional proxy, set
+  with `abr composer proxy socks5h://127.0.0.1:1080` or in the panel's
+  **Server → Credentials**, is used only when a direct download fails.
+- Failed package downloads say why and from which host, and suggest saving
+  credentials only when the host refused access.
 - Built with Go 1.27.5, which includes standard library security fixes.
 
 ## Downloads

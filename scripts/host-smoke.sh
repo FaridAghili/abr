@@ -448,6 +448,10 @@ fixture_git_shim=0
 printf '%s\n' 'fixture-private-token' | abr_ci composer auth --host packages.example.invalid --username fixture --password-stdin
 sudo test "$(sudo stat -c '%U:%a' /var/lib/abr-ci/composer/auth.json)" = root:600
 fixture_denied nobody cat /var/lib/abr-ci/composer/auth.json
+abr_ci composer proxy socks5h://127.0.0.1:1080
+sudo test "$(sudo stat -c '%U:%a' /var/lib/abr-ci/composer-proxy)" = root:600
+abr_ci composer proxy off
+sudo test ! -e /var/lib/abr-ci/composer-proxy
 
 fixture_source=$(mktemp -d)
 composer create-project --no-install --no-scripts --prefer-dist 'laravel/laravel:^13.0' "$fixture_source/laravel"

@@ -256,6 +256,13 @@
     </div>
     <div class="form-actions mt-4!"><button class="btn btn-primary" type="submit">Save</button></div>
   </form>
+  <form class="card card-pad lg:col-span-2" method="post" action="/server/action/composer-proxy">
+    <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <h2 class="card-title flex items-center gap-2">{{icon "globe"}}Composer proxy {{if $d.Default.proxy}}<span class="badge badge-good">On</span>{{else}}<span class="badge badge-muted">Off</span>{{end}}</h2>
+    <p class="card-sub mt-1 mb-4">Only for packages that fail to download directly during a deployment. Separate from the Telegram proxy.</p>
+    {{template "input" dict "ID" "composer-proxy" "Name" "proxy" "Label" "Proxy" "Help" "With a port and no password; leave empty to turn it off." "Example" "socks5h://127.0.0.1:1080" "Value" $d.Default.proxy "Optional" true}}
+    <div class="form-actions mt-4!"><button class="btn btn-primary" type="submit">Save</button></div>
+  </form>
 </div>
 {{end}}
 

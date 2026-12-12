@@ -131,7 +131,13 @@ Git and that the build does not produce again, such as uploads in `public/`:
 move files the app writes into `storage/`, commit the others or delete them,
 and the app keeps serving meanwhile. A connection to GitHub that stalls is
 ended after about a minute, and a failed fetch is retried twice before the
-deployment gives up; the app keeps serving meanwhile. Laravel builds the frontend before Composer by
+deployment gives up; the app keeps serving meanwhile. Interrupted Composer
+downloads are retried the same way, keeping the packages already downloaded.
+Where a package host is slow or blocked, such as Laravel Nova's storage,
+`sudo abr composer proxy socks5h://127.0.0.1:1080` retries failed downloads
+through a proxy; packages that download directly never use it, and
+`sudo abr composer proxy off` removes it. The web panel has the same setting under
+**Server → Credentials**. Laravel builds the frontend before Composer by
 default (`--build-order composer-first` reverses it); while `vendor` is missing,
 Composer packages are installed without scripts before the frontend build.
 `npm ci` is skipped while `package.json`, `package-lock.json`, `.npmrc` and Node

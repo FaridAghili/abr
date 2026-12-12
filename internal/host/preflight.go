@@ -2,6 +2,7 @@ package host
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,6 +108,86 @@ func permanentFetchFailure(stderr string) bool {
 		}
 	}
 	return false
+}
+
+// downloadComposerPackages fills the app's Composer cache, retrying downloads
+// that a network problem interrupted. Finished packages stay in the cache, so
+// each attempt continues where the last one stopped. Composer itself does not
+// retry timeouts. With a proxy configured, the attempts after a failed direct
+// one use it, so it carries only the packages that did not arrive directly.
+func (h Host) downloadComposerPackages(a config.App, env map[string]string) error {
+	args := []string{"--no-plugins", "install", "--download-only", "--no-dev", "--no-scripts", "--no-interaction", "--prefer-dist"}
+	env = copyEnvironment(env)
+	env["COLUMNS"] = "4096" // Composer otherwise wraps its errors, even inside URLs.
+	proxy, err := h.composerProxy()
+	if err != nil {
+		return err
+	}
+	proxied := false
+	for attempt := 1; ; attempt++ {
+		var stderr commandOutput
+		_, err := h.asUserStderr(a, env, false, &stderr, "composer", args...)
+		if err == nil {
+			return nil
+		}
+		reason, denied, signed := composerDownloadFailure(string(stderr.Bytes()))
+		// Composer exits with 100 for every failed download, whatever the cause.
+		var exit interface{ ExitCode() int }
+		failed := errors.As(err, &exit) && exit.ExitCode() == 100
+		interrupted := failed && !denied
+		if failed && proxy != "" && !proxied {
+			h.note("  Downloading Composer packages directly failed (%s); retrying through the proxy", reason)
+			env["http_proxy"], env["https_proxy"] = proxy, proxy
+			proxied = true
+			continue
+		}
+		if interrupted && attempt < fetchAttempts {
+			h.note("  Downloading Composer packages failed (%s); retrying (%d of %d)", reason, attempt+1, fetchAttempts)
+			time.Sleep(fetchRetryDelay)
+			continue
+		}
+		if signed {
+			err = fmt.Errorf("%s; the package vendor accepted the request and sent a signed download link, but its file storage refused that link, so the saved credentials are not the cause: %w", reason, err)
+		} else if denied {
+			err = fmt.Errorf("%s; for private repositories save credentials with abr composer auth --host HOST: %w", reason, err)
+		} else if interrupted {
+			err = fmt.Errorf("%s; gave up after %d attempts: %w", reason, attempt, err)
+		}
+		if denied || interrupted {
+			if proxied {
+				err = fmt.Errorf("directly and through the proxy: %w", err)
+			} else if signed || interrupted {
+				err = fmt.Errorf("%w; if that host is slow or blocked here, set a proxy with abr composer proxy URL", err)
+			}
+			return fmt.Errorf("composer package download as %s: %w (its output is in the deployment log)", a.User, err)
+		}
+		return deploymentCommandError(a, "composer", args, err)
+	}
+}
+
+var (
+	composerDownloadError = regexp.MustCompile(`curl error \d+|could not be (?:downloaded|accessed)|[Cc]ould not authenticate|required authentication|Invalid credentials`)
+	composerAccessDenied  = regexp.MustCompile(`HTTP(?:/[\d.]+)? 40[134]\b|[Cc]ould not authenticate|required authentication|Invalid credentials`)
+	downloadURL           = regexp.MustCompile(`https?://(?:[^/\s"'@]*@)?([^/\s"'?#]+)[^\s"']*?(:?(?:[\s"']|$))`)
+)
+
+// composerDownloadFailure finds why a download failed in Composer's error
+// output, and whether the server refused access, which a retry cannot fix.
+// signed reports that file storage refused a link the vendor had signed (as
+// Laravel Nova does), which happens only after the vendor accepts the login.
+// Composer repeats the deciding error last. URLs are shortened to their host,
+// since they can contain tokens.
+func composerDownloadFailure(stderr string) (reason string, denied, signed bool) {
+	for _, line := range strings.Split(stderr, "\n") {
+		if composerDownloadError.MatchString(line) {
+			reason, denied = line, composerAccessDenied.MatchString(line)
+			signed = denied && strings.Contains(line, "X-Amz-Signature=")
+		}
+	}
+	if reason == "" {
+		return "no reason reported", false, false
+	}
+	return fetchFailure(downloadURL.ReplaceAllString(reason, "$1$2")), denied, signed
 }
 
 func (h Host) preflight(a config.App, env map[string]string, commit string, noPull bool) error {
@@ -255,8 +336,8 @@ func (h Host) preflight(a config.App, env map[string]string, commit string, noPu
 		}
 		if alreadyInstalled("composer", h.composerRuntime(), composerInputs) {
 			h.say("Composer packages unchanged since the last install; skipping the download check")
-		} else if err := run("composer", "--no-plugins", "install", "--download-only", "--no-dev", "--no-scripts", "--no-interaction", "--prefer-dist"); err != nil {
-			return err
+		} else if err := h.downloadComposerPackages(candidate, env); err != nil {
+			return fmt.Errorf("preflight: %w", err)
 		}
 	}
 	if frontend {

@@ -59,6 +59,8 @@ Commands:
   git setup        Create/reuse one VPS GitHub SSH key (--key imports an existing key)
   composer auth    Save shared private-package credentials; prompts for email/token
                    --host HOST --username USER --password-stdin is scriptable
+  composer proxy URL  Retry failed package downloads through this proxy, such as
+                   socks5h://127.0.0.1:1080 (off removes it)
   clone URL NAME   Clone a GitHub SSH repository into /srv/apps/NAME
   env APP          Prepare .env when its example exists; fill managed Laravel MySQL and Redis values
   database APP     Create/verify MySQL database (--show prints credentials)
@@ -174,10 +176,10 @@ func run(args []string, out, stderr io.Writer) error {
 		command, args = "git setup", args[1:]
 	}
 	if command == "composer" {
-		if len(args) == 0 || args[0] != "auth" {
-			return fmt.Errorf("use abr composer auth --host HOST [--username USER --password-stdin]")
+		if len(args) == 0 || (args[0] != "auth" && args[0] != "proxy") {
+			return fmt.Errorf("use abr composer auth --host HOST [--username USER --password-stdin], or abr composer proxy URL|off")
 		}
-		command, args = "composer auth", args[1:]
+		command, args = "composer "+args[0], args[1:]
 	}
 	if command == "database" && len(args) > 0 && (args[0] == "backup" || args[0] == "import") {
 		command, args = "database "+args[0], args[1:]
@@ -195,7 +197,7 @@ func run(args []string, out, stderr io.Writer) error {
 		command, args = "backup "+args[0], args[1:]
 	}
 	switch command {
-	case "backup", "backup configure", "backup test", "backup host-key", "backup trust", "backup status", "backup schedule", "restore", "tui", "version", "config validate", "config example", "list", "register", "edit", "ports", "doctor", "setup", "update", "git setup", "composer auth", "clone", "env", "database", "database backup", "database import", "enable", "disable", "remove", "status", "disk", "stats", "restart", "logs", "logs clear", "errors", "deploy", "releases", "rollback", "artisan", "shell", "group list", "group create", "group apps", "group rename", "group delete", "group assign":
+	case "backup", "backup configure", "backup test", "backup host-key", "backup trust", "backup status", "backup schedule", "restore", "tui", "version", "config validate", "config example", "list", "register", "edit", "ports", "doctor", "setup", "update", "git setup", "composer auth", "composer proxy", "clone", "env", "database", "database backup", "database import", "enable", "disable", "remove", "status", "disk", "stats", "restart", "logs", "logs clear", "errors", "deploy", "releases", "rollback", "artisan", "shell", "group list", "group create", "group apps", "group rename", "group delete", "group assign":
 	default:
 		return fmt.Errorf("unknown command %q; use abr help", command)
 	}
@@ -441,6 +443,10 @@ func run(args []string, out, stderr io.Writer) error {
 		if len(positional) != 2 {
 			return fmt.Errorf("use abr database import APP FILE.sql --yes")
 		}
+	case "composer proxy":
+		if len(positional) != 1 {
+			return fmt.Errorf("use abr composer proxy socks5h://127.0.0.1:1080, or abr composer proxy off")
+		}
 	case "clone":
 		if len(positional) != 2 {
 			return fmt.Errorf("use abr clone git@github.com:OWNER/REPO.git APP")
@@ -597,6 +603,11 @@ func run(args []string, out, stderr io.Writer) error {
 			return err
 		}
 		return h.ComposerAuth(composerHost, username, password)
+	case "composer proxy":
+		if positional[0] == "off" {
+			return h.ComposerProxy("")
+		}
+		return h.ComposerProxy(positional[0])
 	case "git setup":
 		return h.GitSetup(gitKey)
 	case "clone":

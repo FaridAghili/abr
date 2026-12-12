@@ -333,6 +333,17 @@ func TestSharedGitCommandsAndPortablePreviews(t *testing.T) {
 	}
 }
 
+func TestComposerProxyPreview(t *testing.T) {
+	state := filepath.Join(t.TempDir(), "state")
+	out, err := invoke(t, "composer", "proxy", "socks5h://127.0.0.1:1080", "--state-dir", state, "--dry-run")
+	if err != nil || !strings.Contains(out, "Would retry failed Composer downloads through socks5h://127.0.0.1:1080") {
+		t.Fatalf("proxy preview: %s %v", out, err)
+	}
+	if _, err := os.Stat(state); !os.IsNotExist(err) {
+		t.Fatal("preview saved the proxy")
+	}
+}
+
 func TestComposerAuthenticationPreviewAndPrivateStdin(t *testing.T) {
 	state := filepath.Join(t.TempDir(), "state")
 	out, err := invoke(t, "composer", "auth", "--state-dir", state, "--dry-run")
@@ -342,7 +353,7 @@ func TestComposerAuthenticationPreviewAndPrivateStdin(t *testing.T) {
 	if _, err := os.Stat(state); !os.IsNotExist(err) {
 		t.Fatal("preview saved credentials")
 	}
-	for _, args := range [][]string{{"composer"}, {"composer", "unknown"}, {"composer", "auth", "extra"}, {"composer", "auth", "--token", "secret"}} {
+	for _, args := range [][]string{{"composer"}, {"composer", "unknown"}, {"composer", "auth", "extra"}, {"composer", "auth", "--token", "secret"}, {"composer", "proxy"}, {"composer", "proxy", "127.0.0.1:1080", "--dry-run"}} {
 		if _, err := invoke(t, args...); err == nil {
 			t.Fatalf("invalid credential command accepted: %v", args)
 		}

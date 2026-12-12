@@ -102,6 +102,8 @@ func (s *Server) serverSubpage(w http.ResponseWriter, r *http.Request) {
 				d.HostKey = &key
 			}
 		}
+	case "credentials":
+		d.Default["proxy"] = s.composerProxy()
 	case "restore":
 		section = "backups"
 		d.Archive = localArchives("/var/backups/abr")
@@ -142,6 +144,15 @@ func (s *Server) serverSubpage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.render(w, r, "server", view{Title: title, Section: section, Data: d})
+}
+
+// composerProxy is the proxy saved by abr composer proxy; empty when off.
+func (s *Server) composerProxy() string {
+	data, err := os.ReadFile(filepath.Join(s.o.StateDir, "composer-proxy"))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(data))
 }
 
 // localArchives lists backup archives on this server, newest first.
@@ -238,6 +249,22 @@ func (s *Server) serverAction(w http.ResponseWriter, r *http.Request) {
 		spec.Title = "Save Composer credentials"
 		spec.Commands = [][]string{{"composer", "auth", flagValue("host", host), flagValue("username", username), "--password-stdin"}}
 		spec.Stdin = []byte(password + "\n")
+		spec.Next, spec.NextLabel = "/server/credentials", "Back to credentials"
+	case "composer-proxy":
+		proxy := value(r, "proxy")
+		// The job list keeps the command, so refuse a password before it starts.
+		if err := validateProxy(proxy); err != nil || strings.Contains(proxy, "@") {
+			if err == nil {
+				err = errorf("the Composer proxy cannot use a username or password")
+			}
+			s.back(w, r, err.Error())
+			return
+		}
+		spec.Title = "Save the Composer proxy"
+		if proxy == "" {
+			spec.Title, proxy = "Turn off the Composer proxy", "off"
+		}
+		spec.Commands = [][]string{{"composer", "proxy", proxy}}
 		spec.Next, spec.NextLabel = "/server/credentials", "Back to credentials"
 	case "backup":
 		apps := selectedApps(r, c)
@@ -392,7 +419,7 @@ func (s *Server) serverReveal(w http.ResponseWriter, r *http.Request) {
 	err := s.o.Backend.Run(args, &out)
 	s.note(r, "Show "+r.PathValue("what")+" credentials", "server", "", err == nil)
 	c, _ := s.loadConfig()
-	d := serverData{Page: "credentials", Apps: c.Apps, Output: out.Blocks(), Type: r.PathValue("what")}
+	d := serverData{Page: "credentials", Apps: c.Apps, Output: out.Blocks(), Type: r.PathValue("what"), Default: map[string]string{"proxy": s.composerProxy()}}
 	if err != nil {
 		d.Err = err.Error()
 	}

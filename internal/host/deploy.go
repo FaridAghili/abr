@@ -751,7 +751,7 @@ func (h Host) laravelEnv(a config.App) error {
 func deploymentCommandError(a config.App, name string, args []string, err error) error {
 	var exit interface{ ExitCode() int }
 	if name == "composer" && errors.As(err, &exit) && exit.ExitCode() == 100 {
-		err = fmt.Errorf("package download failed; for private repositories save credentials with abr composer auth --host HOST: %w", err)
+		err = fmt.Errorf("package download failed, from a network problem or refused access (for private repositories save credentials with abr composer auth --host HOST): %w", err)
 	}
 	command := strings.Join(append([]string{name}, args...), " ")
 	return fmt.Errorf("%s as %s: %w (its output is in the deployment log)", command, a.User, err)
