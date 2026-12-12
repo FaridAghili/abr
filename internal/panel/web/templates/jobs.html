@@ -6,13 +6,14 @@
   </div>
 </div>
 {{if $jobs}}
+{{template "filter" dict "For" "job-list" "Label" "Search jobs" "Placeholder" "Search by job, app or user" "Selects" (list (list "status" "Any status") (list "app" "Any app"))}}
 <div class="data-table">
   <div class="data-table-scroll">
     <table>
       <thead><tr><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Started</th><th scope="col" class="num">Took</th><th scope="col">By</th></tr></thead>
-      <tbody>
+      <tbody id="job-list">
         {{range $jobs}}
-        <tr>
+        <tr data-item="{{.Title}} {{.App}} {{if eq .Source "panel"}}{{.User}}{{else}}{{.Source}}{{end}}" data-status="{{.Status}}" data-app="{{.App}}">
           <th scope="row" class="row-head"><a class="hover:underline" href="/jobs/{{.ID}}">{{.Title}}</a>{{with .App}} <a class="ml-1 text-xs font-normal text-muted hover:underline" href="/apps/{{.}}">{{.}}</a>{{end}}</th>
           <td data-label="Status">{{template "jobstate" .}}</td>
           <td data-label="Started">{{template "time" .Started}}</td>

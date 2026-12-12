@@ -31,6 +31,9 @@ Point the domain's DNS at the server first. You can also enable it with
   optional proxy such as `socks5h://127.0.0.1:1080` where Telegram is blocked.
 - **Push to deploy**, off by default, per app: a GitHub webhook, a check for
   new commits every few minutes, or both. Each commit deploys once.
+- **Search and filters.** Find apps by name, domain, state or type, and jobs by
+  status or app. Deployments, groups, usage, backup archives and the audit log
+  can be searched too.
 - **Made for phones.** No page scrolls sideways. Tables become compact lists,
   and navigation moves to a bottom tab bar.
 - **Nothing looks stuck.** Pages that run slow checks, such as diagnostics,

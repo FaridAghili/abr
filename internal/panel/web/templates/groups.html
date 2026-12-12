@@ -7,9 +7,10 @@
   {{if $d.Apps}}<button type="button" class="btn btn-primary" command="show-modal" commandfor="group-new">{{icon "plus"}}New group</button>{{end}}
 </div>
 {{if $d.Groups}}
-<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+{{template "filter" dict "For" "group-list" "Label" "Search groups" "Placeholder" "Search by group or app"}}
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" id="group-list">
   {{range $d.Groups}}
-  <a class="card app-card" href="/groups/{{.Name}}">
+  <a class="card app-card" href="/groups/{{.Name}}" data-item="{{.Name}} {{join .Apps " "}}">
     <div class="flex items-center gap-3">
       <span class="grid size-9 place-items-center rounded-lg bg-accent-soft text-accent">{{icon "groups"}}</span>
       <span class="min-w-0 flex-1"><span class="block truncate font-semibold">{{.Name}}</span><span class="block text-xs text-muted">{{len .Apps}} app{{if ne (len .Apps) 1}}s{{end}}</span></span>
@@ -26,13 +27,14 @@
 <dialog class="modal" id="group-new" aria-labelledby="group-new-title" closedby="any">
   <form method="post" action="/groups">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head"><h1 class="modal-title" id="group-new-title">New group</h1>{{template "modal-close" "group-new"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="group-new-title">New group</h1>
-      <div class="mt-4">
-        {{template "input" dict "ID" "group-name" "Name" "name" "Label" "Name" "Help" "Lowercase letters, digits and hyphens." "Example" "shop" "Required" true "Pattern" "[a-z][a-z0-9-]{0,30}"}}
+      <div>
+        {{template "input" dict "ID" "group-name" "Name" "name" "Label" "Name" "Help" "Lowercase letters, digits and hyphens." "Example" "shop" "Required" true "Autofocus" true "Pattern" "[a-z][a-z0-9-]{0,30}"}}
         <fieldset class="field">
           <legend class="label mb-1.5">Apps</legend>
-          <div class="choices choices-2 max-h-64 overflow-y-auto">{{range $d.Apps}}<label class="choice"><input type="checkbox" name="apps" value="{{.}}"><span class="choice-title">{{.}}</span></label>{{end}}</div>
+          {{template "filter" dict "For" "group-new-apps" "Label" "Search apps" "Min" 9}}
+          <div class="choices choices-2 max-h-64 overflow-y-auto" id="group-new-apps">{{range $d.Apps}}<label class="choice" data-item="{{.}}"><input type="checkbox" name="apps" value="{{.}}"><span class="choice-title">{{.}}</span></label>{{end}}</div>
           <p class="hint">Set the deploy order on the group's page after creating it.</p>
         </fieldset>
       </div>

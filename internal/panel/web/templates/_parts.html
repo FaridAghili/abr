@@ -1,5 +1,23 @@
 {{/* Shared parts used by several pages. */}}
 
+{{/* filter: For Label Placeholder Selects Class Min. Searches and filters the
+     list with the ID For in the browser. Rows carry data-item with the text
+     to search, or an empty one to search what they show. Selects lists
+     (list KEY "Any …") pairs: each becomes a menu of the rows' data-KEY
+     values, which the address keeps with the search so that going back
+     returns to the same rows. Without Selects the bar is a picker: only a
+     search, not kept. Lists shorter than Min (default 2) show no bar. */}}
+{{define "filter"}}
+<div class="filter {{.Class}}" data-filter="{{.For}}" data-min="{{or .Min 2}}"{{if .Selects}} data-keep{{end}} hidden>
+  <div class="filter-bar" role="search">
+    <div class="filter-search">{{icon "search"}}<input class="input" type="search" aria-label="{{.Label}}" placeholder="{{or .Placeholder .Label}}" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="search"></div>
+    {{range .Selects}}<select class="select" data-filter-by="{{index . 0}}" aria-label="Filter by {{index . 0}}" hidden><option value="">{{index . 1}}</option></select>{{end}}
+    <span class="filter-count" role="status"></span>
+  </div>
+  <div class="filter-none" hidden><span>Nothing matches.</span><button type="button" class="btn btn-sm" data-filter-clear>Clear</button></div>
+</div>
+{{end}}
+
 {{/* deferred: URL Text Hint. A section that loads after the page shows, for
      commands that take seconds; it shows what runs, for how long, and lets
      the visitor try again when loading fails. */}}

@@ -8,9 +8,10 @@
     <h2 class="section-title" id="history-title">History</h2>
     <p class="section-sub">Each deployment builds a release folder; a failed one leaves the previous release serving.</p>
     {{with $d.Deployments}}
-    <div class="card divide">
+    {{template "filter" dict "For" "deployment-list" "Label" "Search deployments" "Placeholder" "Search by commit, release or error" "Selects" (list (list "result" "Any result") (list "kind" "Any kind"))}}
+    <div class="card divide" id="deployment-list">
       {{range .}}
-      <details class="group">
+      <details class="group" data-item="{{.Commit}} {{.Release}} {{.Error}}" data-result="{{if .Success}}succeeded{{else}}failed{{end}}" data-kind="{{if .Rollback}}rollback{{else}}deployment{{end}}">
         <summary class="flex cursor-pointer list-none items-start gap-3 px-5 py-3.5 hover:bg-surface-2">
           <span class="dot mt-2 {{if .Success}}dot-good{{else}}dot-bad{{end}}"></span>
           <span class="min-w-0 flex-1">

@@ -29,11 +29,15 @@
       const r = d.getBoundingClientRect();
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     };
+    // Both the press and the release must be outside, so selecting text
+    // and letting go on the backdrop does not close the dialog.
     document.addEventListener("pointerdown", (e) => {
       const d = e.target instanceof HTMLDialogElement && e.target.getAttribute("closedby") === "any" ? e.target : null;
       if (d) d.dataset.pressedOutside = outside(e, d) ? "1" : "";
     });
-    document.addEventListener("pointerup", (e) => {
+    // Closing on click, not pointerup, keeps the same tap from also
+    // clicking what is behind the dialog.
+    document.addEventListener("click", (e) => {
       const d = e.target instanceof HTMLDialogElement && e.target.getAttribute("closedby") === "any" ? e.target : null;
       if (d && d.dataset.pressedOutside && outside(e, d)) d.close();
     });
@@ -158,6 +162,7 @@
     list.append(item);
     renumber(list);
     button.remove();
+    refilter();
   });
 
   // Live job output, resumed from the last offset after reconnects.
@@ -364,6 +369,106 @@
     }
   });
 
+  // Search and filters: the "filter" template hides rows of its list that do
+  // not match. The list is looked up each time, since htmx may replace it.
+  const filters = new Set();
+  const filter = (el) => {
+    const id = el.dataset.filter;
+    const search = $('input[type="search"]', el);
+    const selects = $$("[data-filter-by]", el);
+    const count = $(".filter-count", el);
+    const none = $(".filter-none", el);
+    const keep = "keep" in el.dataset;
+    const params = new URLSearchParams(location.search);
+    if (keep) search.value = params.get("q") || "";
+    const label = (v) => v.charAt(0).toUpperCase() + v.slice(1);
+    const apply = () => {
+      if (!el.isConnected) return filters.delete(apply);
+      const list = document.getElementById(id);
+      const items = list ? $$("[data-item]", list) : [];
+      el.hidden = items.length < Number(el.dataset.min);
+      for (const select of selects) {
+        // The menu offers the values the rows have, and is hidden when all
+        // rows have the same one.
+        const key = select.dataset.filterBy;
+        const values = [...new Set(items.map((i) => i.dataset[key]).filter(Boolean))].sort();
+        const wanted = select.dataset.ready ? select.value : (keep && params.get(key)) || "";
+        select.dataset.ready = "1";
+        while (select.options.length > 1) select.remove(1);
+        // App names are shown as they are; other values are words.
+        for (const v of values) select.add(new Option(key === "app" ? v : label(v), v));
+        select.value = values.includes(wanted) ? wanted : "";
+        select.hidden = values.length < 2 && !select.value;
+      }
+      const words = el.hidden ? [] : search.value.toLowerCase().split(/\s+/).filter(Boolean);
+      const active = words.length > 0 || selects.some((s) => s.value);
+      let shown = 0;
+      for (const item of items) {
+        const text = (item.dataset.item || item.textContent).toLowerCase();
+        item.hidden = !words.every((w) => text.includes(w)) || selects.some((s) => s.value && item.dataset[s.dataset.filterBy] !== s.value);
+        if (!item.hidden) shown++;
+      }
+      // Hidden checkboxes are still sent, so a picker says how many are on.
+      const boxes = list ? $$('[data-item] input[type="checkbox"]', list) : [];
+      const parts = [];
+      if (active) parts.push(shown + " of " + items.length);
+      if (boxes.length) parts.push(boxes.filter((b) => b.checked).length + " selected");
+      const text = parts.join(" · ");
+      if (count.textContent !== text) count.textContent = text;
+      none.hidden = shown > 0 || !items.length;
+      if (list) (list.closest(".data-table") || list).hidden = !none.hidden;
+    };
+    let saving = 0;
+    const save = () => {
+      if (!keep) return;
+      clearTimeout(saving);
+      saving = setTimeout(() => {
+        const url = new URL(location.href);
+        for (const [key, value] of [["q", search.value.trim()], ...selects.map((s) => [s.dataset.filterBy, s.value])]) {
+          if (value) url.searchParams.set(key, value);
+          else url.searchParams.delete(key);
+        }
+        history.replaceState(history.state, "", url);
+      }, 200);
+    };
+    const changed = () => {
+      apply();
+      save();
+    };
+    const clear = () => {
+      search.value = "";
+      selects.forEach((s) => (s.value = ""));
+      changed();
+      search.focus();
+    };
+    search.addEventListener("input", changed);
+    search.addEventListener("keydown", (e) => {
+      // Enter must not submit a form around a picker, and Escape clears the
+      // search before it closes a dialog.
+      if (e.key === "Enter" && !e.isComposing) e.preventDefault();
+      if (e.key === "Escape" && search.value) {
+        e.preventDefault();
+        search.value = "";
+        changed();
+      }
+    });
+    selects.forEach((s) => s.addEventListener("change", changed));
+    $("[data-filter-clear]", el).addEventListener("click", clear);
+    document.addEventListener("change", (e) => {
+      if (e.target.matches('input[type="checkbox"]') && e.target.closest("[data-item]")) apply();
+    });
+    filters.add(apply);
+    apply();
+  };
+  const refilter = () => filters.forEach((apply) => apply());
+  // Before the browser paints the new rows, so hidden ones do not flash.
+  document.addEventListener("htmx:afterSwap", refilter);
+
+  // Menus that filter on the server submit their form when changed.
+  document.addEventListener("change", (e) => {
+    if (e.target.matches("select[data-autosubmit]")) e.target.form.requestSubmit();
+  });
+
   // Scrolling tabs start at the current one and fade where more tabs hide.
   const tabStrip = (tabs) => {
     const current = $('[aria-current="page"]', tabs);
@@ -395,6 +500,7 @@
     each("[data-stream]", root, streamJob);
     each("[data-deferred]", root, deferred);
     each(".tabs", root, tabStrip);
+    each("[data-filter]", root, filter);
     each("[data-follow]", root, followLogs);
     each("svg.chart", root, chart);
     each("[data-autoclose]", root, (t) => setTimeout(() => t.remove(), 5000));

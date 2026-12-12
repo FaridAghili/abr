@@ -13,11 +13,7 @@ import (
 )
 
 func (s *Server) jobList(w http.ResponseWriter, r *http.Request) {
-	jobs := s.jobs.list(200)
-	if app := r.URL.Query().Get("app"); app != "" {
-		jobs = slices.DeleteFunc(jobs, func(j Job) bool { return j.App != app })
-	}
-	s.render(w, r, "jobs", view{Title: "Jobs", Section: "jobs", Data: jobs})
+	s.render(w, r, "jobs", view{Title: "Jobs", Section: "jobs", Data: s.jobs.list(200)})
 }
 
 type jobData struct {

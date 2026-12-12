@@ -17,6 +17,7 @@
 
 <h2 class="section-title mt-8">Apps right now</h2>
 <p class="section-sub">CPU is the share of all cores; memory counts each app's processes proportionally.</p>
+{{template "filter" dict "For" "usage-list" "Label" "Search apps"}}
 {{template "live" $d}}
 {{end}}
 
@@ -29,9 +30,9 @@
     <div class="data-table-scroll">
       <table>
         <thead><tr><th scope="col">App</th><th scope="col" class="num">CPU</th><th scope="col" class="num">Memory</th><th scope="col" class="num">Processes</th><th scope="col">Services</th></tr></thead>
-        <tbody>
+        <tbody id="usage-list">
           {{range .}}
-          <tr>
+          <tr data-item="{{.Name}}{{range .Services}} {{.Name}}{{end}}">
             <th scope="row" class="row-head">{{if .Known}}<a class="hover:underline" href="/apps/{{.Name}}">{{.Name}}</a>{{else}}{{.Name}} <span class="font-normal text-muted">({{.Kind}})</span>{{end}}</th>
             <td class="num" data-label="CPU">{{pct1 .CPUPercent}}</td>
             <td class="num" data-label="Memory">{{bytes .MemoryBytes}} <span class="cell-muted">{{pct1 .MemoryPercent}}</span></td>

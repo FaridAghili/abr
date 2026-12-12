@@ -12,9 +12,10 @@
 {{if not $apps}}
 <div class="card">{{template "empty" dict "Icon" "apps" "Title" "No apps yet" "Text" "Clone a Laravel or Nuxt project from GitHub, choose its domain and deploy it." "Href" "/apps/new" "Button" "Add your first app"}}</div>
 {{else}}
-<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+{{template "filter" dict "For" "app-list" "Label" "Search apps" "Placeholder" "Search by name or domain" "Selects" (list (list "state" "Any state") (list "type" "Any type"))}}
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" id="app-list">
   {{range $apps}}
-  <a class="card app-card" href="/apps/{{.Name}}">
+  <a class="card app-card" href="/apps/{{.Name}}" data-item="{{.Name}} {{.Domain}}" data-state="{{.State}}" data-type="{{.Type}}">
     <div class="flex items-center gap-3">
       <span class="app-avatar app-avatar-{{.Type}}">{{slice .Name 0 1}}</span>
       <span class="min-w-0 flex-1">
@@ -35,8 +36,8 @@
 <dialog class="modal" id="deploy-all" aria-labelledby="deploy-all-title" closedby="any">
   <form method="post" action="/server/action/deploy">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head"><h1 class="modal-title" id="deploy-all-title">Deploy every app</h1>{{template "modal-close" "deploy-all"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="deploy-all-title">Deploy every app</h1>
       <p class="modal-text">Apps deploy one after another. Each keeps serving its current release until its new one is ready.</p>
       <div class="choices mt-4">
         <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span><span class="choice-help">Fetch every app from GitHub first.</span></span></label>

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +291,53 @@ func TestPagesRequireSignInAndRender(t *testing.T) {
 	}
 	if w := p.do("GET", "/apps/api/logs", nil, "HX-Request", "true", "HX-Target", "log-output"); strings.Contains(w.Body.String(), "<html") || !strings.Contains(w.Body.String(), "output of logs api") {
 		t.Errorf("log refresh did not render only the output: %s", w.Body.String())
+	}
+}
+
+// Every "filter" bar names a list on its page and the list's rows carry the
+// text and values it searches; every dialog has a close button.
+func TestListsCarryTheirFilters(t *testing.T) {
+	p := newTestPanel(t)
+	bar := regexp.MustCompile(`data-filter="([^"]+)"`)
+	for page, wants := range map[string][]string{
+		"/apps":                 {`data-item="api `, `data-state="`, `data-type="laravel"`, `data-type="nuxt"`},
+		"/apps/api/deployments": nil,
+		"/groups":               nil,
+		"/server/backups":       nil,
+	} {
+		body := p.do("GET", page, nil).Body.String()
+		bars := bar.FindAllStringSubmatch(body, -1)
+		if len(bars) == 0 {
+			t.Errorf("%s has no filter", page)
+		}
+		for _, m := range bars {
+			if n := strings.Count(body, ` id="`+m[1]+`"`); n != 1 {
+				t.Errorf("%s filters %q, which is on the page %d times", page, m[1], n)
+			}
+		}
+		for _, want := range wants {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %s", page, want)
+			}
+		}
+		if strings.Count(body, "<dialog") != strings.Count(body, `aria-label="Close"`) {
+			t.Errorf("%s has a dialog without a close button", page)
+		}
+	}
+}
+
+func TestAuditFiltersBySearchAndResult(t *testing.T) {
+	p := newTestPanel(t)
+	p.audit.add(Entry{Action: "Deploy shop", Target: "shop", OK: true})
+	p.audit.add(Entry{Action: "Deploy blog", Target: "blog"})
+	for query, want := range map[string][2]bool{
+		"": {true, true}, "?result=ok": {true, false}, "?result=failed": {false, true}, "?q=SHOP": {true, false},
+		"?q=shop&result=failed": {false, false}, "?result=nonsense": {true, true},
+	} {
+		body := p.do("GET", "/audit"+query, nil).Body.String()
+		if got := [2]bool{strings.Contains(body, "Deploy shop"), strings.Contains(body, "Deploy blog")}; got != want {
+			t.Errorf("/audit%s shows shop, blog = %v, want %v", query, got, want)
+		}
 	}
 }
 

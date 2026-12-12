@@ -59,8 +59,8 @@
 <dialog class="modal" id="rollback-dialog" aria-labelledby="rollback-title" closedby="any">
   <form method="post" action="/apps/{{$name}}/action/rollback">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head"><h1 class="modal-title" id="rollback-title">Roll back {{$name}}</h1>{{template "modal-close" "rollback-dialog"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="rollback-title">Roll back {{$name}}</h1>
       <p class="modal-text">Serve an earlier release again. Database migrations are not reversed.</p>
       <div class="choices mt-4 max-h-72 overflow-y-auto">
         {{range $i, $r := $d.Releases}}<label class="choice"><input type="radio" name="release" value="{{$r}}"{{if eq $i 0}} checked{{end}}><span class="min-w-0"><span class="choice-title block font-mono break-all">{{$r}}</span>{{if eq $i 0}}<span class="choice-help">The previous release</span>{{end}}</span></label>{{end}}

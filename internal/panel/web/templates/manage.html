@@ -79,8 +79,8 @@
 <dialog class="modal" id="remove-dialog" aria-labelledby="remove-dialog-title" closedby="any">
   <form method="post" action="/apps/{{$name}}/action/remove">
     <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="modal-head"><h1 class="modal-title" id="remove-dialog-title">Remove {{$name}}</h1>{{template "modal-close" "remove-dialog"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="remove-dialog-title">Remove {{$name}}</h1>
       <p class="modal-text">Stops the app and removes its services, Caddy site and settings from Abr.</p>
       <div class="choices mt-4">
         <label class="choice"><input type="radio" name="purge" value="off" checked><span><span class="choice-title block">Keep data</span><span class="choice-help">Keep the project, .env, uploads and database to register again later.</span></span></label>

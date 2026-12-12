@@ -97,10 +97,12 @@
 </form>
 {{end}}
 
+{{/* appchoices: ID Apps */}}
 {{define "appchoices"}}
 <fieldset class="field">
   <legend class="label mb-1.5">Apps</legend>
-  <div class="choices choices-2 max-h-64 overflow-y-auto">{{range .}}<label class="choice"><input type="checkbox" name="apps" value="{{.Name}}" checked><span class="choice-title">{{.Name}}</span></label>{{end}}</div>
+  {{template "filter" dict "For" .ID "Label" "Search apps" "Min" 9}}
+  <div class="choices choices-2 max-h-64 overflow-y-auto" id="{{.ID}}">{{range .Apps}}<label class="choice" data-item="{{.Name}}"><input type="checkbox" name="apps" value="{{.Name}}" checked><span class="choice-title">{{.Name}}</span></label>{{end}}</div>
 </fieldset>
 {{end}}
 
@@ -120,7 +122,7 @@
     <input type="hidden" name="_csrf" value="{{$csrf}}">
     <div class="card-head"><div><h2 class="card-title">Back up now</h2><p class="card-sub">One archive per app.</p></div></div>
     <div class="card-pad">
-      {{template "appchoices" $d.Apps}}
+      {{template "appchoices" dict "ID" "backup-apps" "Apps" $d.Apps}}
       <fieldset class="field">
         <legend class="label mb-1.5">Where</legend>
         <div class="choices choices-2">
@@ -137,7 +139,7 @@
     <input type="hidden" name="_csrf" value="{{$csrf}}">
     <div class="card-head"><div><h2 class="card-title">Schedule</h2><p class="card-sub">Automatic backups to the backup server.</p></div></div>
     <div class="card-pad">
-      {{template "appchoices" $d.Apps}}
+      {{template "appchoices" dict "ID" "schedule-apps" "Apps" $d.Apps}}
       <fieldset class="field">
         <legend class="label mb-1.5">How often</legend>
         <div class="choices sm:grid-cols-2">
@@ -217,8 +219,9 @@
   <section class="card lg:col-span-3" aria-labelledby="archives-title">
     <div class="card-head"><div><h2 class="card-title" id="archives-title">Archives on this server</h2><p class="card-sub">Under /var/backups/abr, newest first. Copy one here from the backup server to restore it.</p></div></div>
     {{with $d.Archive}}
-    <ul class="divide max-h-[32rem] overflow-y-auto">
-      {{range .}}<li><button type="button" class="row-link w-full text-left" data-pick="{{.Path}}" data-target="restore-path"><span class="min-w-0 flex-1"><span class="block truncate font-mono text-sm">{{.Path}}</span><span class="block text-xs text-muted">{{bytes .Size}} · {{template "time" .Modified}}</span></span>{{icon "right"}}</button></li>{{end}}
+    {{template "filter" dict "For" "archive-list" "Label" "Search archives" "Placeholder" "Search by app or date, such as 20261201" "Class" "px-5 pt-4"}}
+    <ul class="divide max-h-[32rem] overflow-y-auto" id="archive-list">
+      {{range .}}<li data-item="{{.Path}}"><button type="button" class="row-link w-full text-left" data-pick="{{.Path}}" data-target="restore-path"><span class="min-w-0 flex-1"><span class="block truncate font-mono text-sm">{{.Path}}</span><span class="block text-xs text-muted">{{bytes .Size}} · {{template "time" .Modified}}</span></span>{{icon "right"}}</button></li>{{end}}
     </ul>
     {{else}}<p class="card-pad text-sm text-muted">No archives found.</p>{{end}}
   </section>
@@ -285,12 +288,13 @@
 </div>
 {{if .Apps}}
 <h2 class="section-title mt-8 mb-3">Apps</h2>
+{{template "filter" dict "For" "disk-list" "Label" "Search apps"}}
 <div class="data-table">
   <div class="data-table-scroll">
     <table>
       <thead><tr><th scope="col">App</th><th scope="col" class="num">Project</th><th scope="col" class="num">Releases</th><th scope="col" class="num">Uploads</th><th scope="col" class="num">Home</th><th scope="col" class="num">Database</th><th scope="col" class="num">Total</th></tr></thead>
-      <tbody>
-        {{range .Apps}}<tr><th scope="row" class="row-head"><a class="hover:underline" href="/apps/{{.Name}}">{{.Name}}</a></th><td class="num" data-label="Project">{{bytes .ProjectBytes}}</td><td class="num" data-label="Releases">{{bytes .DeploymentBytes}}</td><td class="num" data-label="Uploads">{{bytes .FilesBytes}}</td><td class="num" data-label="Home">{{bytes .HomeBytes}}</td><td class="num" data-label="Database">{{if .DatabaseManaged}}~{{bytes .DatabaseBytes}}{{else}}—{{end}}</td><td class="num cell-strong" data-label="Total">{{bytes .TotalBytes}}</td></tr>{{end}}
+      <tbody id="disk-list">
+        {{range .Apps}}<tr data-item="{{.Name}}"><th scope="row" class="row-head"><a class="hover:underline" href="/apps/{{.Name}}">{{.Name}}</a></th><td class="num" data-label="Project">{{bytes .ProjectBytes}}</td><td class="num" data-label="Releases">{{bytes .DeploymentBytes}}</td><td class="num" data-label="Uploads">{{bytes .FilesBytes}}</td><td class="num" data-label="Home">{{bytes .HomeBytes}}</td><td class="num" data-label="Database">{{if .DatabaseManaged}}~{{bytes .DatabaseBytes}}{{else}}—{{end}}</td><td class="num cell-strong" data-label="Total">{{bytes .TotalBytes}}</td></tr>{{end}}
       </tbody>
     </table>
   </div>

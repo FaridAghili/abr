@@ -3,6 +3,7 @@ package panel
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 )
@@ -120,14 +121,15 @@ func errorf(text string) error { return simpleError(text) }
 
 func (s *Server) auditPage(w http.ResponseWriter, r *http.Request) {
 	entries := s.audit.recent(500)
-	if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q"))); q != "" {
-		var filtered []Entry
-		for _, e := range entries {
-			if strings.Contains(strings.ToLower(e.Action+" "+e.Target+" "+e.User+" "+e.IP+" "+e.Detail), q) {
-				filtered = append(filtered, e)
-			}
-		}
-		entries = filtered
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	result := r.URL.Query().Get("result")
+	if result != "ok" && result != "failed" {
+		result = ""
 	}
-	s.render(w, r, "audit", view{Title: "Audit log", Section: "settings", Data: map[string]any{"Entries": entries, "Query": r.URL.Query().Get("q")}})
+	q := strings.ToLower(query)
+	entries = slices.DeleteFunc(entries, func(e Entry) bool {
+		return result != "" && e.OK != (result == "ok") ||
+			!strings.Contains(strings.ToLower(e.Action+" "+e.Target+" "+e.User+" "+e.IP+" "+e.Detail), q)
+	})
+	s.render(w, r, "audit", view{Title: "Audit log", Section: "settings", Data: map[string]any{"Entries": entries, "Query": query, "Result": result}})
 }

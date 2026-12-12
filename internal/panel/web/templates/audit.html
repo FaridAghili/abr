@@ -1,9 +1,13 @@
 {{define "content"}}{{$d := .Data}}
 <div class="page-head">
   <div><h1 class="page-title">Audit log</h1><p class="page-sub">Sign-ins, changes and every job started from the panel.</p></div>
-  <form class="flex w-full gap-2 sm:w-auto" method="get" action="/audit" role="search">
+  <form class="flex w-full flex-wrap gap-2 sm:w-auto" method="get" action="/audit" role="search">
     <label class="sr-only" for="q">Search</label>
-    <input class="input min-h-10! sm:w-64" id="q" name="q" type="search" value="{{index $d "Query"}}" placeholder="Search by app, user or action">
+    <input class="input min-h-10! w-auto! min-w-0 flex-1 sm:w-64! sm:flex-none" id="q" name="q" type="search" value="{{index $d "Query"}}" placeholder="Search by app, user or action">
+    <label class="sr-only" for="result">Result</label>
+    <select class="select min-h-10! w-auto!" id="result" name="result" data-autosubmit>
+      {{$result := index $d "Result"}}{{range list (list "" "Any result") (list "ok" "OK") (list "failed" "Failed")}}<option value="{{index . 0}}"{{if eq (index . 0) $result}} selected{{end}}>{{index . 1}}</option>{{end}}
+    </select>
     <button class="btn btn-icon" type="submit" aria-label="Search">{{icon "search"}}</button>
   </form>
 </div>
@@ -27,6 +31,6 @@
   </div>
 </div>
 {{else}}
-<div class="card">{{template "empty" dict "Icon" "shield" "Title" "Nothing recorded" "Text" "Sign-ins, changes and jobs appear here."}}</div>
+<div class="card">{{if or (index $d "Query") (index $d "Result")}}<div class="empty"><span class="empty-icon">{{icon "search"}}</span><p class="empty-title">Nothing matches</p><p class="max-w-sm text-sm">No recent entry matches this search.</p><a class="btn mt-3" href="/audit">Clear</a></div>{{else}}{{template "empty" dict "Icon" "shield" "Title" "Nothing recorded" "Text" "Sign-ins, changes and jobs appear here."}}{{end}}</div>
 {{end}}
 {{end}}

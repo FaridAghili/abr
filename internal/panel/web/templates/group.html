@@ -22,7 +22,8 @@
     {{if $d.Others}}
     <div class="border-t border-line px-5 py-4">
       <p class="text-xs font-medium text-muted">Add an app</p>
-      <div class="mt-2 flex flex-wrap gap-2">{{range $d.Others}}<button type="button" class="btn btn-sm" data-add-to="group-order" data-app="{{.}}">{{icon "plus"}}{{.}}</button>{{end}}</div>
+      <div class="mt-2">{{template "filter" dict "For" "group-others" "Label" "Search apps" "Min" 9}}</div>
+      <div class="mt-2 flex flex-wrap gap-2" id="group-others">{{range $d.Others}}<button type="button" class="btn btn-sm" data-item="{{.}}" data-add-to="group-order" data-app="{{.}}">{{icon "plus"}}{{.}}</button>{{end}}</div>
     </div>
     {{end}}
     <div class="border-t border-line px-5 py-4"><button class="btn btn-primary" type="submit">Save</button></div>
@@ -47,8 +48,8 @@
 <dialog class="modal" id="group-deploy" aria-labelledby="group-deploy-title" closedby="any">
   <form method="post" action="/groups/{{$g.Name}}/deploy">
     <input type="hidden" name="_csrf" value="{{$csrf}}">
+    <div class="modal-head"><h1 class="modal-title" id="group-deploy-title">Deploy {{$g.Name}}</h1>{{template "modal-close" "group-deploy"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="group-deploy-title">Deploy {{$g.Name}}</h1>
       <p class="modal-text">{{join $g.Apps " → "}}. A failed app stops the apps after it.</p>
       <div class="choices mt-4">
         <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span></span></label>

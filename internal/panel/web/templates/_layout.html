@@ -93,11 +93,11 @@
 
 {{define "error"}}{{with .Error}}<div class="alert alert-bad mb-4" role="alert">{{icon "alert"}}<span class="alert-body">{{.}}</span></div>{{end}}{{end}}
 
-{{/* input: Name Label Help Example Value Type Required Optional Autocomplete Pattern Inputmode ID Min Max */}}
+{{/* input: Name Label Help Example Value Type Required Optional Autocomplete Pattern Inputmode ID Min Max Autofocus */}}
 {{define "input"}}
 <div class="field">
   <label class="label" for="{{or .ID .Name}}">{{.Label}}{{if .Optional}} <span class="optional">(optional)</span>{{end}}</label>
-  <input class="input{{if eq .Type "code"}} input-code{{end}}" id="{{or .ID .Name}}" name="{{.Name}}" type="{{if eq .Type "code"}}text{{else}}{{or .Type "text"}}{{end}}"{{with .Value}} value="{{.}}"{{end}}{{with .Example}} placeholder="{{.}}"{{end}}{{if .Required}} required{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{else}} autocomplete="off"{{end}}{{with .Pattern}} pattern="{{.}}"{{end}}{{with .Inputmode}} inputmode="{{.}}"{{end}}{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}} aria-describedby="{{or .ID .Name}}-help" autocapitalize="none" spellcheck="false"{{if eq .Type "code"}} maxlength="7"{{end}}>
+  <input class="input{{if eq .Type "code"}} input-code{{end}}" id="{{or .ID .Name}}" name="{{.Name}}" type="{{if eq .Type "code"}}text{{else}}{{or .Type "text"}}{{end}}"{{with .Value}} value="{{.}}"{{end}}{{with .Example}} placeholder="{{.}}"{{end}}{{if .Required}} required{{end}}{{if .Autofocus}} autofocus{{end}}{{with .Autocomplete}} autocomplete="{{.}}"{{else}} autocomplete="off"{{end}}{{with .Pattern}} pattern="{{.}}"{{end}}{{with .Inputmode}} inputmode="{{.}}"{{end}}{{with .Min}} min="{{.}}"{{end}}{{with .Max}} max="{{.}}"{{end}} aria-describedby="{{or .ID .Name}}-help" autocapitalize="none" spellcheck="false"{{if eq .Type "code"}} maxlength="7"{{end}}>
   <p class="hint" id="{{or .ID .Name}}-help">{{.Help}}{{with .Example}} Example: <code>{{.}}</code>{{end}}</p>
 </div>
 {{end}}
@@ -110,14 +110,17 @@
 </div>
 {{end}}
 
+{{/* modal-close: the dialog's ID. The button in a dialog's header. */}}
+{{define "modal-close"}}<button type="button" class="btn btn-ghost btn-sm btn-icon" command="close" commandfor="{{.}}" aria-label="Close">{{icon "x"}}</button>{{end}}
+
 {{/* confirm: ID Title Text Action Button Danger CSRF Code Fields(map) */}}
 {{define "confirm"}}
 <dialog class="modal" id="{{.ID}}" aria-labelledby="{{.ID}}-title" closedby="any">
   <form method="post" action="{{.Action}}">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
     {{range $k, $v := .Fields}}<input type="hidden" name="{{$k}}" value="{{$v}}">{{end}}
+    <div class="modal-head"><h1 class="modal-title" id="{{.ID}}-title">{{.Title}}</h1>{{template "modal-close" .ID}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="{{.ID}}-title">{{.Title}}</h1>
       <p class="modal-text">{{.Text}}</p>
       {{if .Code}}<div class="mt-4">{{template "code-input" dict "ID" (print .ID "-code")}}</div>{{end}}
     </div>
@@ -173,8 +176,8 @@
 <dialog class="modal" id="deploy-dialog" aria-labelledby="deploy-title" closedby="any">
   <form method="post" action="/apps/{{.App.Name}}/action/deploy">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head"><h1 class="modal-title" id="deploy-title">Deploy {{.App.Name}}</h1>{{template "modal-close" "deploy-dialog"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="deploy-title">Deploy {{.App.Name}}</h1>
       <p class="modal-text">Build a new release while the current one keeps serving, then switch to it. A failed migration or health check rolls back automatically.</p>
       <div class="choices mt-4">
         <label class="choice"><input type="radio" name="pull" value="on" checked><span><span class="choice-title block">Pull the latest commits</span><span class="choice-help">Fetch from GitHub, then deploy the newest commit.</span></span></label>
@@ -190,8 +193,8 @@
 <dialog class="modal" id="restart-dialog" aria-labelledby="restart-title" closedby="any">
   <form method="post" action="/apps/{{.App.Name}}/action/restart">
     <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <div class="modal-head"><h1 class="modal-title" id="restart-title">Restart {{.App.Name}}</h1>{{template "modal-close" "restart-dialog"}}</div>
     <div class="modal-body">
-      <h1 class="modal-title" id="restart-title">Restart {{.App.Name}}</h1>
       <p class="modal-text">Visitors may see brief errors while a service restarts.</p>
       <div class="field mt-4">
         <label class="label" for="restart-service">Service</label>
