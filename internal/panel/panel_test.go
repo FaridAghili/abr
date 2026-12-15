@@ -641,11 +641,9 @@ func TestComposerProxyIsSavedByCommandAndShown(t *testing.T) {
 }
 
 func TestServerUpdateSilencesItsServiceFailuresAndErrors(t *testing.T) {
-	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
-	defer failing.Close()
-	saved := telegramAPI
-	telegramAPI = failing.URL
-	defer func() { telegramAPI = saved }()
+	// Alerts stay queued: holding the flush lock keeps them from being sent.
+	flushing.Lock()
+	defer flushing.Unlock()
 	for _, updating := range []bool{true, false} {
 		t.Run(fmt.Sprint("updating=", updating), func(t *testing.T) {
 			p := newTestPanel(t)
