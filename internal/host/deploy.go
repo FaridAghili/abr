@@ -559,21 +559,20 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	if err == nil {
 		err = timed("cache:clear", func() error { return h.clearReleasedCache(build, env) })
 	}
-	if err == nil {
+	if err == nil && !serving {
+		// Its first deployment: its domain may not be ready yet, such as
+		// before its certificate, and there is no release to return to.
+		h.note("  ✓ First deployment; health check skipped")
+	}
+	if err == nil && serving {
 		err = timed("health check", func() error {
 			if healthy, detail := h.checkHealth(a, servicesStarted); !healthy {
 				return fmt.Errorf("health check failed: %s", detail)
 			}
 			return nil
 		})
-		switch {
-		case err == nil:
-		case serving && !healthyBefore:
+		if err != nil && !healthyBefore {
 			h.note("  ! It failed before this release too, so the new release stays: %v", err)
-			err = nil
-		case !serving && a.HealthCheck == "":
-			// Its domain may not be ready yet, such as before its certificate.
-			h.note("  ! The app did not serve before, so the new release stays: %v", err)
 			err = nil
 		}
 	}

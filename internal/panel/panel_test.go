@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,8 +20,10 @@ import (
 	"time"
 
 	"abr"
+	"abr/internal/config"
 	"abr/internal/disk"
 	"abr/internal/laravellog"
+	"abr/internal/manager"
 	"abr/internal/resources"
 	"abr/internal/table"
 )
@@ -634,5 +637,50 @@ func TestComposerProxyIsSavedByCommandAndShown(t *testing.T) {
 	}
 	if w := p.do("GET", "/server/credentials", nil); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `value="socks5h://127.0.0.1:1080"`) {
 		t.Fatalf("saved proxy not shown: %d", w.Code)
+	}
+}
+
+func TestServerUpdateSilencesItsServiceFailuresAndErrors(t *testing.T) {
+	failing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
+	defer failing.Close()
+	saved := telegramAPI
+	telegramAPI = failing.URL
+	defer func() { telegramAPI = saved }()
+	for _, updating := range []bool{true, false} {
+		t.Run(fmt.Sprint("updating=", updating), func(t *testing.T) {
+			p := newTestPanel(t)
+			if err := p.settings.update(func(s *Settings) error {
+				s.Telegram = Telegram{Token: "123456789:AAEabcdefghijklmnopqrstuvwxyz", ChatID: "42"}
+				s.Alerts = Alerts{ServiceFailed: true, NewErrors: true}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			now := time.Now()
+			if updating {
+				// The fake backend's error group was first logged an hour ago.
+				data, _ := json.Marshal(manager.ServerUpdate{Started: now.Add(-2 * time.Hour), Finished: now.Add(-5 * time.Minute)})
+				if err := os.WriteFile(manager.Manager{StateDir: p.state}.ServerUpdatePath(), data, 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			state := watchState{Started: now.Add(-3 * time.Hour).Unix()}
+			state.init()
+			c, err := config.Load(p.o.ConfigPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, a := range c.Apps {
+				state.ErrorsChecked[a.Name] = now.Add(-2 * time.Hour).Unix()
+			}
+			p.watchOnce(&state, true)
+			pending, _, _ := p.notify.status()
+			if updating && (pending != 0 || state.Failed["portal"] || len(state.Errors) == 0) {
+				t.Fatalf("alerts during a server update: %d pending, failed %v, errors %v", pending, state.Failed, state.Errors)
+			}
+			if !updating && (pending == 0 || !state.Failed["portal"]) {
+				t.Fatalf("no alerts without a server update: %d pending, failed %v", pending, state.Failed)
+			}
+		})
 	}
 }

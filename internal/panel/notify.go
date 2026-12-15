@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"abr/internal/config"
+	"abr/internal/manager"
 )
 
 // telegramAPI is replaced in tests.
@@ -263,9 +264,18 @@ func (s *Server) watchOnce(state *watchState, checkErrors bool) {
 			}
 		}
 	}
+	// Failures that begin while a server update restarts services are its own;
+	// those that last past its quiet period are reported then.
+	update, err := manager.Manager{StateDir: s.o.StateDir}.LastServerUpdate()
+	if err != nil {
+		s.logf("alerts: %v", err)
+	}
 	if services, err := s.o.Backend.Services(); err == nil {
 		for name, sv := range services {
 			failed := sv.State() == "failed"
+			if failed && !state.Failed[name] && update.Covers(s.now()) {
+				continue
+			}
 			if failed && !state.Failed[name] {
 				var units []string
 				for _, u := range sv.Units {
@@ -299,7 +309,7 @@ func (s *Server) watchOnce(state *watchState, checkErrors bool) {
 		}
 	}
 	if checkErrors && alerts.NewErrors && settings.Telegram.Configured() {
-		s.watchErrors(c, state, quiet)
+		s.watchErrors(c, state, quiet, update)
 	}
 	// Forget old alerts and logins.
 	for k, t := range state.Errors {
@@ -314,8 +324,9 @@ func (s *Server) watchOnce(state *watchState, checkErrors bool) {
 	}
 }
 
-// watchErrors reports error groups first seen since the last check.
-func (s *Server) watchErrors(c config.Config, state *watchState, quiet bool) {
+// watchErrors reports error groups first seen since the last check, except
+// those first logged during a server update or its quiet period.
+func (s *Server) watchErrors(c config.Config, state *watchState, quiet bool, update manager.ServerUpdate) {
 	for _, a := range c.Apps {
 		if a.Type != "laravel" {
 			continue
@@ -337,6 +348,10 @@ func (s *Server) watchErrors(c config.Config, state *watchState, quiet bool) {
 		for _, g := range groups {
 			key := a.Name + "/" + g.ID
 			if g.First.Unix() <= checked || now-state.Errors[key] < 24*3600 {
+				continue
+			}
+			if update.Covers(g.First) {
+				state.Errors[key] = now
 				continue
 			}
 			state.Errors[key] = now

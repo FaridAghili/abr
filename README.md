@@ -111,8 +111,9 @@ at `/up` (or `/` when `/up` does not exist) for Laravel and `/` for Nuxt, where
 any answer below 500 passes. When a migration fails or the new release fails
 that check, the previous release serves again and the deployment fails with
 **Rolled back**; migrations that already ran stay applied. A check that also
-failed before the deployment only prints a warning, and an app that did not
-serve before keeps its new release, since there is nothing to return to. The newest 3 releases are
+failed before the deployment only prints a warning. An app's first deployment
+skips the check, since its domain may not have a certificate yet and there is
+no release to return to. The newest 3 releases are
 kept. `sudo abr rollback api` serves the previous release again (`--release ID`
 picks one from `sudo abr releases api`, or **Roll back** in the app's menu); it
 does not change the database. A deployment refuses uncommitted edits in the
@@ -182,7 +183,9 @@ authenticator; `sudo abr panel disable` removes the panel and keeps its data,
 
 In **Settings**, a Telegram bot sends alerts for failed deployments and
 services, new Laravel errors, failed backups, low disk space and sign-ins from
-new addresses. Where Telegram is blocked, enter a proxy such as
+new addresses. Service failures and errors that start during `abr update`, or
+within 15 minutes after it, are not alerted, since package upgrades restart
+PHP, MySQL and Redis; a service still failed after that is. Where Telegram is blocked, enter a proxy such as
 `socks5h://127.0.0.1:1080`. Each app's **Push to deploy** tab can deploy new
 commits of its branch: through a GitHub webhook, by checking GitHub every few
 minutes, or both. Both are off until you turn them on, and each commit deploys

@@ -399,7 +399,7 @@ func TestEditedServingReleaseStopsTheDeploy(t *testing.T) {
 	}
 }
 
-func TestUnhealthyFirstServingReleaseStays(t *testing.T) {
+func TestFirstDeploymentSkipsHealthCheck(t *testing.T) {
 	for _, explicit := range []bool{false, true} {
 		t.Run(map[bool]string{false: "default check", true: "health check URL"}[explicit], func(t *testing.T) {
 			t.Setenv("TMPDIR", "/tmp")
@@ -420,16 +420,15 @@ func TestUnhealthyFirstServingReleaseStays(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { listener.Close() })
-			// The app never served, so there is nothing to return to.
+			// The app never served: its domain may not have a certificate yet.
+			checked := false
 			h.healthGet = func(config.App, string, bool) (int, error) {
+				checked = true
 				return http.StatusInternalServerError, nil
 			}
 			err = h.Deploy([]string{a.Name}, DeployOptions{NoPull: true})
-			if explicit && (err == nil || !strings.Contains(err.Error(), "stays in place") || strings.Contains(err.Error(), "Rolled back")) {
-				t.Fatalf("explicit health check failure: %v", err)
-			}
-			if !explicit && (err != nil || !strings.Contains(out.String(), "did not serve before")) {
-				t.Fatalf("default health check failure: %v\n%s", err, out)
+			if err != nil || checked || !strings.Contains(out.String(), "health check skipped") {
+				t.Fatalf("first deployment health check: checked=%v %v\n%s", checked, err, out)
 			}
 			if live, _ := h.liveRelease(a); live == "" {
 				t.Fatal("the new release does not serve")

@@ -1,10 +1,14 @@
 package host
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"abr/internal/manager"
 )
 
 // Update refreshes shared host packages and tools; application deployments use
@@ -24,6 +28,17 @@ func (h Host) Update() error {
 			if err := h.trustedFile(h.path("/usr/local/bin/composer")); err != nil {
 				return fmt.Errorf("Composer installation: %w", err)
 			}
+			// The panel stays quiet about failures while upgrades restart services.
+			update := manager.ServerUpdate{Started: time.Now()}
+			if err := h.recordServerUpdate(update); err != nil {
+				return err
+			}
+			defer func() {
+				update.Finished = time.Now()
+				if err := h.recordServerUpdate(update); err != nil {
+					h.note("! Could not record the server update's finish: %v", err)
+				}
+			}()
 		}
 		for _, operation := range [][]string{
 			{"-o", "APT::Update::Error-Mode=any", "update"},
@@ -78,4 +93,12 @@ func (h Host) Update() error {
 		}
 		return nil
 	})
+}
+
+func (h Host) recordServerUpdate(u manager.ServerUpdate) error {
+	data, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	return h.write(h.Manager.ServerUpdatePath(), data, 0600)
 }

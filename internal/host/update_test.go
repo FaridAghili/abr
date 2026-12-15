@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"abr/internal/manager"
 )
 
 func TestServerUpdateOrderAndFailureReporting(t *testing.T) {
@@ -37,6 +39,10 @@ func TestServerUpdateOrderAndFailureReporting(t *testing.T) {
 			}
 			if got := strings.Contains(out.String(), "Server update complete"); got != (failure == "") {
 				t.Fatal("server update reported incorrect completion")
+			}
+			// The panel's alerts stay quiet for the update, failed or not.
+			if u, err := (manager.Manager{StateDir: h.path(h.Manager.StateDir)}).LastServerUpdate(); err != nil || u.Started.IsZero() || u.Finished.Before(u.Started) {
+				t.Fatalf("server update window not recorded: %+v %v", u, err)
 			}
 			var operations []string
 			for _, c := range runner.calls {
@@ -92,6 +98,9 @@ func TestServerUpdatePreviewDoesNotRunCommandsOrCreateFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(h.Manager.StateDir, "composer-update")); !os.IsNotExist(err) {
 		t.Fatal("preview created Composer state")
+	}
+	if _, err := os.Stat(h.path(h.Manager.ServerUpdatePath())); !os.IsNotExist(err) {
+		t.Fatal("preview recorded a server update")
 	}
 }
 
