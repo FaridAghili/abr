@@ -41,13 +41,7 @@ func (h Host) Update() error {
 			}()
 		}
 		// Refresh upstream signing keys first: a rotated key fails apt-get update.
-		repos := []aptRepository{nodeRepository}
-		if _, err := os.Lstat(h.path("/etc/apt/sources.list.d/abr-redis.sources")); err == nil {
-			repos = append(repos, redisRepository)
-		} else if !os.IsNotExist(err) {
-			return err
-		}
-		if err := h.configureAPTRepositories(repos); err != nil {
+		if err := h.refreshAPTRepositories(); err != nil {
 			return err
 		}
 		for _, operation := range [][]string{

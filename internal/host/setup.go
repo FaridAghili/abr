@@ -30,7 +30,7 @@ type aptRepository struct{ name, keyURL, origin, source, packages string }
 
 var (
 	nodeRepository  = aptRepository{"node", "https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key", "deb.nodesource.com", "Types: deb\nURIs: https://deb.nodesource.com/node_" + NodeMajor + ".x\nSuites: nodistro\nComponents: main\nArchitectures: amd64\n", "nodejs"}
-	redisRepository = aptRepository{"redis", "https://packages.redis.io/gpg", "packages.redis.io", "Types: deb\nURIs: https://packages.redis.io/deb\nSuites: resolute\nComponents: main\nArchitectures: amd64\n", "redis redis-server redis-tools redis-sentinel"}
+	redisRepository = aptRepository{"redis", "https://packages.redis.io/keys/deb", "packages.redis.io", "Types: deb\nURIs: https://packages.redis.io/deb\nSuites: resolute\nComponents: main\nArchitectures: amd64\n", "redis redis-server redis-tools redis-sentinel"}
 )
 
 type SetupOptions struct {
@@ -66,6 +66,10 @@ func (h Host) Setup(o SetupOptions) error {
 		}
 		admin, err := h.sshPreflight(o.AdminUser)
 		if err != nil {
+			return err
+		}
+		// A repeated setup must not stop on a key that rotated since the last run.
+		if err := h.refreshAPTRepositories(); err != nil {
 			return err
 		}
 		if err := h.command("apt-get", "-o", "APT::Update::Error-Mode=any", "update"); err != nil {
@@ -288,6 +292,20 @@ func (h Host) configureAPTRepositories(repos []aptRepository) error {
 		}
 	}
 	return nil
+}
+
+// refreshAPTRepositories refreshes the keys of the repositories Abr already
+// configured on this server.
+func (h Host) refreshAPTRepositories() error {
+	var repos []aptRepository
+	for _, repo := range []aptRepository{nodeRepository, redisRepository} {
+		if _, err := os.Lstat(h.path("/etc/apt/sources.list.d/abr-" + repo.name + ".sources")); err == nil {
+			repos = append(repos, repo)
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+	}
+	return h.configureAPTRepositories(repos)
 }
 
 func (h Host) writeAPTRepository(name string, key []byte, source string) error {

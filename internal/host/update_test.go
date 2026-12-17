@@ -156,6 +156,9 @@ func TestServerUpdateRefreshesRepositoryKeysBeforeAPT(t *testing.T) {
 		if err := h.write("/usr/local/bin/composer", []byte("fixture"), 0755); err != nil {
 			t.Fatal(err)
 		}
+		if err := h.writeAPTRepository("node", []byte("node key"), nodeRepository.source); err != nil {
+			t.Fatal(err)
+		}
 		if redis {
 			if err := h.writeAPTRepository("redis", []byte("rotated-away key"), redisRepository.source); err != nil {
 				t.Fatal(err)
@@ -190,5 +193,34 @@ func TestServerUpdateRefreshesRepositoryKeysBeforeAPT(t *testing.T) {
 				t.Fatalf("Redis key not replaced: %q %v", key, err)
 			}
 		}
+	}
+}
+
+func TestRepeatedSetupRefreshesRepositoryKeysBeforeFirstAPTUpdate(t *testing.T) {
+	h, runner := setupFixture(t)
+	if err := h.writeAPTRepository("redis", []byte("rotated-away key"), redisRepository.source); err != nil {
+		t.Fatal(err)
+	}
+	var fetched []string
+	h.keyFetch = func(url string, _ int64) ([]byte, error) {
+		fetched = append(fetched, url)
+		return []byte("current key"), nil
+	}
+	// Stop setup at its first apt-get update; the keys must already be fresh.
+	runner.fail = func(c Command) error {
+		if c.Name == "apt-get" && slices.Contains(c.Args, "update") {
+			return testExit(1)
+		}
+		return nil
+	}
+	_ = h.Setup(SetupOptions{Hostname: "my-vps", RoadRunnerVersion: DefaultRoadRunnerVersion, AdminUser: "ubuntu"})
+	if !slices.ContainsFunc(runner.calls, func(c Command) bool { return c.Name == "apt-get" }) {
+		t.Fatal("setup stopped before its first apt-get update")
+	}
+	if !slices.Equal(fetched, []string{redisRepository.keyURL}) {
+		t.Fatalf("fetched keys %v; want only the configured Redis repository's", fetched)
+	}
+	if key, err := h.read("/etc/apt/keyrings/abr/redis.gpg"); err != nil || string(key) == "rotated-away key" {
+		t.Fatalf("Redis key not replaced before apt-get update: %q %v", key, err)
 	}
 }
