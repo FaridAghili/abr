@@ -161,6 +161,7 @@ type Host struct {
 	Runner       Runner
 	// Only tests override these; CLI exposes no guard bypass or alternate host root.
 	caddyFetch func(string, int64) ([]byte, error)
+	keyFetch   func(string, int64) ([]byte, error)
 	// Requests an app's health check URL; nil sends it to this server's Caddy.
 	healthGet func(a config.App, url string, follow bool) (int, error)
 	check     func() error

@@ -96,24 +96,8 @@ func (h Host) Setup(o SetupOptions) error {
 			repos = append(repos, redisRepository)
 			upstream = append(upstream, "redis-server")
 		}
-		for _, repo := range repos {
-			var key []byte
-			if !h.DryRun {
-				armored, err := fetch(repo.keyURL, 1<<20)
-				if err != nil {
-					return err
-				}
-				key, err = h.run("Import "+repo.name+" repository signing key", Command{Name: "gpg", Args: []string{"--batch", "--dearmor"}, Input: armored, Private: true})
-				if err != nil {
-					return err
-				}
-			}
-			if err := h.writeAPTRepository(repo.name, key, repo.source); err != nil {
-				return err
-			}
-			if err := h.write("/etc/apt/preferences.d/abr-"+repo.name, []byte("Package: "+repo.packages+"\nPin: origin "+repo.origin+"\nPin-Priority: 600\n"), 0644); err != nil {
-				return err
-			}
+		if err := h.configureAPTRepositories(repos); err != nil {
+			return err
 		}
 		if err := h.command("apt-get", "-o", "APT::Update::Error-Mode=any", "update"); err != nil {
 			return err
@@ -275,6 +259,35 @@ func (h Host) Setup(o SetupOptions) error {
 		}
 		return nil
 	})
+}
+
+// configureAPTRepositories writes each repository's source and pin with the
+// signing key it publishes now. Upstreams rotate keys, so update repeats this.
+func (h Host) configureAPTRepositories(repos []aptRepository) error {
+	download := h.keyFetch
+	if download == nil {
+		download = fetch
+	}
+	for _, repo := range repos {
+		var key []byte
+		if !h.DryRun {
+			armored, err := download(repo.keyURL, 1<<20)
+			if err != nil {
+				return fmt.Errorf("%s repository signing key: %w", repo.name, err)
+			}
+			key, err = h.run("Import "+repo.name+" repository signing key", Command{Name: "gpg", Args: []string{"--batch", "--dearmor"}, Input: armored, Private: true})
+			if err != nil {
+				return err
+			}
+		}
+		if err := h.writeAPTRepository(repo.name, key, repo.source); err != nil {
+			return err
+		}
+		if err := h.write("/etc/apt/preferences.d/abr-"+repo.name, []byte("Package: "+repo.packages+"\nPin: origin "+repo.origin+"\nPin-Priority: 600\n"), 0644); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (h Host) writeAPTRepository(name string, key []byte, source string) error {

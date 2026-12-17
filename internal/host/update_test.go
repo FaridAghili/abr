@@ -142,3 +142,53 @@ func TestServerUpdateStopsWhenCaddyReleaseCheckFails(t *testing.T) {
 		}
 	}
 }
+
+func TestServerUpdateRefreshesRepositoryKeysBeforeAPT(t *testing.T) {
+	for _, redis := range []bool{false, true} {
+		h, runner, _, _ := fixture(t)
+		h.caddyFetch = caddyFixtureDownload
+		runner.users["_apt"] = "_apt:x:42:65534::/nonexistent:/usr/sbin/nologin"
+		h.Runner = shellRunner{nodeToolsRunner{fakeRunner: runner}}
+		prepareShellFixture(t, h)
+		if err := h.installNPM(true); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.write("/usr/local/bin/composer", []byte("fixture"), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if redis {
+			if err := h.writeAPTRepository("redis", []byte("rotated-away key"), redisRepository.source); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var fetched []string
+		h.keyFetch = func(url string, _ int64) ([]byte, error) {
+			fetched = append(fetched, url)
+			return []byte("current key"), nil
+		}
+		runner.calls = nil
+		if err := h.Update(); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{nodeRepository.keyURL}
+		if redis {
+			want = append(want, redisRepository.keyURL)
+		}
+		if !slices.Equal(fetched, want) {
+			t.Fatalf("redis=%t: fetched keys %v; want %v", redis, fetched, want)
+		}
+		imports := slices.IndexFunc(runner.calls, func(c Command) bool { return c.Name == "gpg" })
+		update := slices.IndexFunc(runner.calls, func(c Command) bool { return c.Name == "apt-get" && slices.Contains(c.Args, "update") })
+		if imports < 0 || update < imports {
+			t.Fatal("apt-get update ran before the repository keys were refreshed")
+		}
+		if _, err := os.Stat(h.path("/etc/apt/sources.list.d/abr-redis.sources")); os.IsNotExist(err) == redis {
+			t.Fatalf("redis=%t: Redis repository presence changed", redis)
+		}
+		if redis {
+			if key, err := h.read("/etc/apt/keyrings/abr/redis.gpg"); err != nil || string(key) == "rotated-away key" {
+				t.Fatalf("Redis key not replaced: %q %v", key, err)
+			}
+		}
+	}
+}

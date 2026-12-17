@@ -310,7 +310,11 @@ mapfile -t runner_held < <(apt list --upgradable 2>/dev/null | awk -F/ 'NR > 1 &
 if ((${#runner_held[@]})); then
   sudo apt-mark hold "${runner_held[@]}" >/dev/null
 fi
+# Stand in for a rotated upstream key: update must fetch Redis's current key
+# before apt-get update, or the Redis repository fails signature checks.
+sudo cp /etc/apt/keyrings/abr/node.gpg /etc/apt/keyrings/abr/redis.gpg
 abr_ci update
+sudo apt-get -o APT::Update::Error-Mode=any update
 if ((${#runner_held[@]})); then
   sudo apt-mark unhold "${runner_held[@]}" >/dev/null
 fi

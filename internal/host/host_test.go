@@ -219,6 +219,8 @@ func fixture(t *testing.T) (Host, *fakeRunner, *bytes.Buffer, config.App) {
 	runner := &fakeRunner{users: map[string]string{}}
 	var out bytes.Buffer
 	h := Host{Manager: manager.Manager{ConfigPath: filepath.Join(root, "state/config.toml"), StateDir: filepath.Join(root, "state"), Probe: func(int) error { return nil }}, TemplatesDir: "../../templates", AppsDir: filepath.Join(root, "apps"), Output: &out, Runner: runner, root: root, check: func() error { return nil }}
+	// Repository keys never come from the network in tests.
+	h.keyFetch = func(url string, _ int64) ([]byte, error) { return []byte("fixture key from " + url), nil }
 	// Apps in tests are healthy unless a test says otherwise.
 	h.healthGet = func(config.App, string, bool) (int, error) { return http.StatusOK, nil }
 	a := config.App{Name: "app", User: "abr-app", Directory: filepath.Join(h.AppsDir, "app"), Type: "laravel", Domain: "app.localhost", Web: config.Web{Driver: "fpm"}}
