@@ -113,7 +113,7 @@ Commands:
                    Clear file logs (--type all|application|deployment; default all)
   deploy APP...    Pull and build a new release while the current one serves, migrate,
                    switch to it, and roll back if it fails its health check
-  deploy --all     Deploy sequentially
+  deploy --all     Deploy every app, building two at once where the server allows
   deploy --group NAME [--no-pull]
                    Deploy a group's apps in its order; stops at the first failure
   releases APP     List the app's releases and which one serves
@@ -356,7 +356,7 @@ func run(args []string, out, stderr io.Writer) error {
 	case "rollback":
 		fs.StringVar(&rollbackTo, "release", "", "release to serve (default: the one before the serving release)")
 	case "deploy":
-		fs.BoolVar(&deploy.All, "all", false, "deploy all apps sequentially")
+		fs.BoolVar(&deploy.All, "all", false, "deploy every app, building two at once where memory and CPUs allow")
 		fs.BoolVar(&deploy.NoPull, "no-pull", false, "rebuild the deployed commit without git pull")
 		fs.StringVar(&deploy.Group, "group", "", "deploy this group's apps in order; stop at the first failure")
 	case "restart", "status":

@@ -47,7 +47,7 @@ func (h Host) credentialsEnvPath(name string) string {
 }
 
 func (h Host) Database(name string, show bool) error {
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, _, err := h.application(name)
 		if err != nil {
 			return err

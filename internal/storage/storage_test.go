@@ -177,3 +177,31 @@ func TestLockWithoutRecordedHolder(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+func TestAnyHolderAllowsOneProcessPerLock(t *testing.T) {
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "1.lock"), filepath.Join(dir, "2.lock")}
+	release := make(chan struct{})
+	held := make(chan struct{}, 2)
+	done := make(chan error, 2)
+	for i := range 2 {
+		go func() {
+			done <- WithAnyHolder(paths, Lock{Holder: Holder{PID: i + 1, Activity: "build"}}, func() error { held <- struct{}{}; <-release; return nil })
+		}()
+	}
+	<-held
+	<-held // Both run at once.
+	short := func(Holder) time.Duration { return 50 * time.Millisecond }
+	if err := WithAnyHolder(paths, Lock{Wait: short}, func() error { return nil }); err == nil || !strings.Contains(err.Error(), "waiting for build") {
+		t.Fatalf("a third holder did not wait: %v", err)
+	}
+	close(release)
+	if err := WithAnyHolder(paths, Lock{}, func() error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

@@ -136,7 +136,7 @@ func (h Host) checkFile(path string) error {
 }
 
 func (h Host) Enable(name string) error {
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, r, err := h.application(name)
 		if err != nil {
 			return err
@@ -445,7 +445,7 @@ func (h Host) ready(a config.App, r ports.Registry, m manifest) error {
 }
 
 func (h Host) Disable(name string) error {
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, _, err := h.application(name)
 		if err != nil {
 			return err
@@ -611,7 +611,7 @@ func (h Host) Purge(name string, confirmed bool) error {
 }
 
 func (h Host) remove(name string, purge bool) error {
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, r, err := h.application(name)
 		if err != nil {
 			return err
@@ -952,7 +952,7 @@ func (h Host) Restart(name, service string) error {
 	if service == "" {
 		return h.Enable(name)
 	}
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, r, err := h.application(name)
 		if err != nil {
 			return err

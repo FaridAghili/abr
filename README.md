@@ -150,6 +150,18 @@ lists recent deployments with their result, commit and duration. The newest 50
 deployments' logs and records are kept per app.
 Health checks for an app's own domains are sent to this server.
 
+Different apps deploy at the same time, from the CLI, the panel or pushes. Two
+build at once, or one on a server with less than 4 GB of memory or a single
+CPU; others wait for a free build slot. Builds run at low CPU priority, so
+serving apps come first. Going live, including any pending migrations, happens
+one app at a time. A second deployment of the same app waits for the first, and
+other changes to an app, such as editing its settings or `.env`, are refused
+while it deploys. `sudo abr deploy --all` deploys apps together and starts each
+line with the app's name; named apps and groups deploy in the order given.
+`abr setup`, `abr update`, full backups and restores wait for running
+deployments, and new ones wait for them. Compressed assets that did not change
+are copied from the previous release instead of compressed again.
+
 `abr errors api` reads `storage/logs` and groups repeated entries into one row
 per distinct error, newest first, with its count, last time and the app code
 it came from; IDs, numbers and query values do not split a group. Errors that
@@ -212,6 +224,7 @@ loading states.
 | --- | --- |
 | Open the menu | `sudo abr` |
 | Deploy latest code | `sudo abr deploy api` |
+| Deploy every app | `sudo abr deploy --all` |
 | Serve the previous release again | `sudo abr rollback api` (`sudo abr releases api` lists them) |
 | Check services | `sudo abr status api` |
 | Read logs | `sudo abr logs api` |

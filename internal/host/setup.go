@@ -53,7 +53,7 @@ func (h Host) Setup(o SetupOptions) error {
 	if o.SSHPort < 0 || o.SSHPort > 65535 {
 		return fmt.Errorf("invalid SSH port")
 	}
-	return h.locked(func() error {
+	return h.lockedServer(func() error {
 		templates, err := abr.TemplateFS()
 		if err != nil {
 			return err

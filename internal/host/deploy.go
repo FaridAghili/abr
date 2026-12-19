@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"abr/internal/config"
@@ -42,83 +43,171 @@ func (h Host) Deploy(names []string, o DeployOptions) error {
 	if selections != 1 {
 		return fmt.Errorf("select APP..., --all or --group NAME")
 	}
-	return h.locked(func() error {
-		c, err := config.Load(h.Manager.ConfigPath)
+	if err := h.guard(); err != nil {
+		return err
+	}
+	c, err := config.Load(h.Manager.ConfigPath)
+	if err != nil {
+		return err
+	}
+	if o.All {
+		for _, a := range c.Apps {
+			names = append(names, a.Name)
+		}
+	}
+	if o.Group != "" {
+		g, err := c.Group(o.Group)
 		if err != nil {
 			return err
 		}
-		if o.All {
-			for _, a := range c.Apps {
-				names = append(names, a.Name)
+		if len(g.Apps) == 0 {
+			return fmt.Errorf("group %q has no apps; add apps to it first", o.Group)
+		}
+		names = g.Apps
+	}
+	if len(names) == 0 {
+		return fmt.Errorf("no applications selected")
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] {
+			return fmt.Errorf("duplicate deployment selection %s", name)
+		}
+		seen[name] = true
+		if !slices.ContainsFunc(c.Apps, func(a config.App) bool { return a.Name == name }) {
+			return fmt.Errorf("unknown application %q", name)
+		}
+	}
+	// A deployment queues behind others instead of failing: a push deploys once
+	// and would otherwise be lost.
+	h.lockWait = max(h.lockWait, backgroundLockWait)
+	results := make([]deployResult, len(names))
+	if workers := min(h.buildSlots(), len(names)); o.All && workers > 1 && !h.DryRun {
+		h.deployTogether(names, o, workers, results)
+	} else {
+		for i, name := range names {
+			results[i] = h.deployApp(name, o)
+			if results[i].err != nil && len(names) > 1 {
+				h.say("Deployment failed for %s: %v", name, results[i].err)
+			}
+			if results[i].err != nil && o.Group != "" {
+				break // Later apps in a group may need this one.
 			}
 		}
-		if o.Group != "" {
-			g, err := c.Group(o.Group)
-			if err != nil {
-				return err
-			}
-			if len(g.Apps) == 0 {
-				return fmt.Errorf("group %q has no apps; add apps to it first", o.Group)
-			}
-			names = g.Apps
+	}
+	summary := table.Table{Title: "Deployment summary", Headers: []string{"APP", "RESULT", "TIME"}, Right: []int{2}}
+	if o.Group != "" {
+		summary.Title = "Group " + o.Group + " · deployed in order"
+	}
+	var failures []error
+	var skipped []string
+	for i, name := range names {
+		if !results[i].ran {
+			skipped = append(skipped, name)
+			summary.Rows = append(summary.Rows, []table.Cell{table.Styled(name, table.Strong), table.Styled("skipped", table.Muted), table.Styled("—", table.Muted)})
+			continue
 		}
-		if len(names) == 0 {
-			return fmt.Errorf("no applications selected")
+		result := table.Styled("deployed", table.Good)
+		if h.DryRun {
+			result = table.Styled("previewed", table.Muted)
 		}
-		seen := map[string]bool{}
-		for _, name := range names {
-			if seen[name] {
-				return fmt.Errorf("duplicate deployment selection %s", name)
-			}
-			seen[name] = true
-			if !slices.ContainsFunc(c.Apps, func(a config.App) bool { return a.Name == name }) {
-				return fmt.Errorf("unknown application %q", name)
-			}
+		if err := results[i].err; err != nil {
+			failures = append(failures, fmt.Errorf("%s: %w", name, err))
+			result = table.Styled("failed", table.Bad)
 		}
-		summary := table.Table{Title: "Deployment summary", Headers: []string{"APP", "RESULT", "TIME"}, Right: []int{2}}
-		if o.Group != "" {
-			summary.Title = "Group " + o.Group + " · deployed in order"
+		summary.Rows = append(summary.Rows, []table.Cell{table.Styled(name, table.Strong), result, table.Text(results[i].took.Round(time.Second).String())})
+	}
+	if len(names) > 1 {
+		if err := h.writeTable(summary); err != nil {
+			return errors.Join(append(failures, err)...)
 		}
-		var failures []error
-		var skipped []string
-		for _, name := range names {
-			if o.Group != "" && len(failures) > 0 {
-				skipped = append(skipped, name)
-				summary.Rows = append(summary.Rows, []table.Cell{table.Styled(name, table.Strong), table.Styled("skipped", table.Muted), table.Styled("—", table.Muted)})
-				continue
-			}
-			began := time.Now()
-			a, r, err := h.application(name)
+	}
+	if len(skipped) > 0 {
+		failures = append(failures, fmt.Errorf("group %s stopped at the first failure; not deployed: %s", o.Group, strings.Join(skipped, ", ")))
+	}
+	return errors.Join(failures...)
+}
+
+type deployResult struct {
+	ran  bool
+	err  error
+	took time.Duration
+}
+
+// deployApp deploys one app holding its lock, so other apps can deploy and
+// change meanwhile. host.lock is taken only for the steps that need it.
+func (h Host) deployApp(name string, o DeployOptions) deployResult {
+	began := time.Now()
+	h.Activity = "deploy of " + name
+	err := h.withApps([]string{name}, func() error {
+		// What a deployment does under host.lock ends soon by itself, so other
+		// commands wait for it rather than fail.
+		h := h
+		h.background = true
+		var a config.App
+		var r ports.Registry
+		if err := h.locked(func() (err error) {
+			// Read again: the app may have changed while this deployment waited.
+			a, r, err = h.application(name)
 			if err == nil && !h.DryRun {
 				r, err = h.Manager.Allocate()
 			}
-			if err == nil {
-				err = h.deploy(a, r, o)
-			}
-			result := table.Styled("deployed", table.Good)
-			if h.DryRun {
-				result = table.Styled("previewed", table.Muted)
-			}
-			if err != nil {
-				// A single app's error is reported once, by the caller.
-				if len(names) > 1 {
-					h.say("Deployment failed for %s: %v", name, err)
-				}
-				failures = append(failures, fmt.Errorf("%s: %w", name, err))
-				result = table.Styled("failed", table.Bad)
-			}
-			summary.Rows = append(summary.Rows, []table.Cell{table.Styled(name, table.Strong), result, table.Text(time.Since(began).Round(time.Second).String())})
+			return err
+		}); err != nil {
+			return err
 		}
-		if len(names) > 1 {
-			if err := h.writeTable(summary); err != nil {
-				return err
-			}
-		}
-		if len(skipped) > 0 {
-			failures = append(failures, fmt.Errorf("group %s stopped at the first failure; not deployed: %s", o.Group, strings.Join(skipped, ", ")))
-		}
-		return errors.Join(failures...)
+		return h.deploy(a, r, o)
 	})
+	return deployResult{ran: true, err: err, took: time.Since(began)}
+}
+
+// deployTogether deploys several apps at once, starting each line of their
+// progress with the app's name.
+func (h Host) deployTogether(names []string, o DeployOptions, workers int, results []deployResult) {
+	width := 0
+	for _, name := range names {
+		width = max(width, len(name))
+	}
+	var output sync.Mutex
+	var group sync.WaitGroup
+	next := make(chan int)
+	for range workers {
+		group.Go(func() {
+			for i := range next {
+				app := h
+				if h.Output != nil {
+					app.Output = &prefixWriter{mu: &output, w: h.Output, prefix: fmt.Sprintf("%-*s │ ", width, names[i])}
+				}
+				results[i] = app.deployApp(names[i], o)
+				if results[i].err != nil {
+					app.say("Deployment failed for %s: %v", names[i], results[i].err)
+				}
+			}
+		})
+	}
+	for i := range names {
+		next <- i
+	}
+	close(next)
+	group.Wait()
+}
+
+// prefixWriter starts every line with prefix. Each write holds whole lines,
+// and writers sharing mu never interleave them.
+type prefixWriter struct {
+	mu     *sync.Mutex
+	w      io.Writer
+	prefix string
+}
+
+func (p *prefixWriter) Write(data []byte) (int, error) {
+	text := strings.TrimSuffix(string(data), "\n")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, err := io.WriteString(p.w, p.prefix+strings.ReplaceAll(text, "\n", "\n"+p.prefix)+"\n"); err != nil {
+		return 0, err
+	}
+	return len(data), nil
 }
 
 func (h Host) asUser(a config.App, environment map[string]string, private bool, name string, args ...string) ([]byte, error) {
@@ -185,6 +274,9 @@ func (h Host) unprivilegedStderr(user, home, directory string, environment map[s
 	for _, key := range keys {
 		command = append(command, key+"="+environment[key])
 	}
+	if h.lowPriority {
+		command = append(command, "/usr/bin/nice", "-n", "10")
+	}
 	// Inherited by all dependency scripts and child processes, including execs
 	// of setuid programs. runuser alone does not prevent privilege escalation.
 	command = append(command, "/usr/bin/setpriv", "--no-new-privs", "--", name)
@@ -225,7 +317,7 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		if err := os.MkdirAll(filepath.Dir(h.path(logPath)), 0700); err != nil {
 			return err
 		}
-		f, err := os.OpenFile(h.path(logPath+".log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		f, err := os.OpenFile(h.path(logPath+".log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
 			return err
 		}
@@ -256,7 +348,7 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	if err := h.project(a); err != nil {
 		return err
 	}
-	if err := h.ensureUser(a); err != nil {
+	if err := h.locked(func() error { return h.ensureUser(a) }); err != nil {
 		return err
 	}
 	if err := h.permissions(a); err != nil {
@@ -333,29 +425,15 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 			}
 		}
 	}()
-	if err := timed("create release", func() (err error) {
-		b, err = h.newRelease(a, env, commit, from)
-		return err
-	}); err != nil {
-		return err
-	}
-	releaseID = b.id
-	if restoring && checkout {
-		// A restore reproduces the backed-up working tree, ignored local
-		// configuration included, in its first release.
-		if err := h.carryChanges(a, env, b, append(changed, ignored...)); err != nil {
-			return err
-		}
-		ignored = nil
-	}
 	build := a
-	build.Directory = b.dir
 	php := "/usr/bin/php" + services.PHPVersion
 	run := func(name string, args ...string) error {
 		// Command output goes to the root-only deployment log, never to the
 		// terminal, so a failed build can be read while .env secrets that
 		// PHP or npm may print stay as private as .env itself.
 		err := timed(stepName(name, args), func() error {
+			h := h
+			h.lowPriority = name == "npm" || name == "composer"
 			_, err := h.asUser(build, env, false, name, args...)
 			return err
 		})
@@ -364,135 +442,162 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 		}
 		return deploymentCommandError(a, name, args, err)
 	}
-	installPackages := func() error {
-		if !h.DryRun {
-			if _, err := os.Stat(h.path(filepath.Join(b.dir, "package-lock.json"))); err != nil {
-				return fmt.Errorf("commit package-lock.json before deployment: %w", err)
-			}
+	// Only the work that needs memory and CPU takes a build slot; downloads
+	// before it and the switch after it do not hold up other builds.
+	queued := time.Now()
+	if err := h.withBuildSlot(func() error {
+		if waited := time.Since(queued).Seconds(); waited >= 1 && !h.DryRun {
+			steps = append(steps, deployStep{Step: "wait for other builds", Seconds: waited})
 		}
-		return h.installAppPackages(build, run)
-	}
-	// Frontend-first is the default; apps whose builds invoke Artisan can opt
-	// into installing Composer dependencies before the frontend build.
-	_, packageErr := os.Stat(h.path(filepath.Join(b.dir, "package.json")))
-	frontend := a.Type == "nuxt" || packageErr == nil || h.DryRun
-	if packageErr != nil && !os.IsNotExist(packageErr) && !h.DryRun {
-		return packageErr
-	}
-	if a.Type == "laravel" {
-		if err := h.useOwnRedis(a, r); err != nil {
+		if err := timed("create release", func() (err error) {
+			b, err = h.newRelease(a, env, commit, from)
+			return err
+		}); err != nil {
 			return err
 		}
-		if err := h.useOwnReverb(a); err != nil {
-			return err
-		}
-	}
-	if frontend {
-		if err := installPackages(); err != nil {
-			return err
-		}
-	}
-	composerFirst := a.BuildOrder == config.BuildComposerFirst
-	var composerKey string
-	if a.Type == "laravel" && !h.DryRun {
-		files, err := h.projectInputs(build, composerInputs)
-		if err != nil {
-			return err
-		}
-		composerKey = dependencyKey(h.composerRuntime(), files)
-		if err := h.forgetInstall(a, "composer"); err != nil {
-			return err
-		}
-	}
-	// A first release has no vendor directory to reuse, and frontend builds
-	// may import from it. Install the packages without Composer scripts first,
-	// since frontend-first apps' scripts may need the built assets.
-	if a.Type == "laravel" && frontend && !composerFirst {
-		if _, err := os.Stat(h.path(filepath.Join(b.dir, "vendor/autoload.php"))); os.IsNotExist(err) {
-			h.note("  No vendor directory yet; installing Composer packages without scripts before the frontend build")
-			if err := run("composer", "install", "--no-dev", "--no-scripts", "--no-interaction", "--prefer-dist"); err != nil {
+		releaseID = b.id
+		if restoring && checkout {
+			// A restore reproduces the backed-up working tree, ignored local
+			// configuration included, in its first release.
+			if err := h.carryChanges(a, env, b, append(changed, ignored...)); err != nil {
 				return err
 			}
-		} else if err != nil {
-			return err
+			ignored = nil
 		}
-	}
-	installComposer := func() error {
-		if err := run("composer", "install", "--no-dev", "--optimize-autoloader", "--no-interaction", "--prefer-dist"); err != nil {
-			return err
+		build.Directory = b.dir
+		installPackages := func() error {
+			if !h.DryRun {
+				if _, err := os.Stat(h.path(filepath.Join(b.dir, "package-lock.json"))); err != nil {
+					return fmt.Errorf("commit package-lock.json before deployment: %w", err)
+				}
+			}
+			return h.installAppPackages(build, run)
 		}
-		if err := run("composer", "check-platform-reqs", "--no-dev"); err != nil {
-			return err
+		// Frontend-first is the default; apps whose builds invoke Artisan can opt
+		// into installing Composer dependencies before the frontend build.
+		_, packageErr := os.Stat(h.path(filepath.Join(b.dir, "package.json")))
+		frontend := a.Type == "nuxt" || packageErr == nil || h.DryRun
+		if packageErr != nil && !os.IsNotExist(packageErr) && !h.DryRun {
+			return packageErr
 		}
-		// Lets the next preflight skip downloading packages this lock already has.
-		if h.DryRun {
-			return nil
-		}
-		return h.rememberInstall(a, "composer", composerKey)
-	}
-	if a.Type == "laravel" && composerFirst {
-		if err := installComposer(); err != nil {
-			return err
-		}
-	}
-	if frontend {
-		if err := run("npm", "run", "build"); err != nil {
-			return err
-		}
-	}
-	if a.Type == "laravel" {
-		if !composerFirst {
-			if err := installComposer(); err != nil {
+		if a.Type == "laravel" {
+			if err := h.useOwnRedis(a, r); err != nil {
+				return err
+			}
+			if err := h.useOwnReverb(a); err != nil {
 				return err
 			}
 		}
-		if h.DryRun {
-			h.say("Would generate APP_KEY only if missing")
-		} else {
-			data, err := readProjectEnv(h.path(filepath.Join(a.Directory, ".env")))
+		if frontend {
+			if err := installPackages(); err != nil {
+				return err
+			}
+		}
+		composerFirst := a.BuildOrder == config.BuildComposerFirst
+		var composerKey string
+		if a.Type == "laravel" && !h.DryRun {
+			files, err := h.projectInputs(build, composerInputs)
 			if err != nil {
 				return err
 			}
-			if dotenvValue(data, "APP_KEY") == "" {
-				if err := run(php, "artisan", "key:generate", "--force", "--no-interaction"); err != nil {
-					return err
-				}
+			composerKey = dependencyKey(h.composerRuntime(), files)
+			if err := h.forgetInstall(a, "composer"); err != nil {
+				return err
 			}
 		}
-		// Clearing the application cache before the first migration fails when
-		// Laravel uses its default database cache store and the table is absent.
-		if err := run(php, "artisan", "config:clear", "--no-interaction"); err != nil {
-			return err
-		}
-		if h.DryRun {
-			h.say("Would create public/storage link if absent")
-		} else {
-			path := h.path(filepath.Join(b.dir, "public/storage"))
-			if info, err := os.Lstat(path); os.IsNotExist(err) {
-				if err := run(php, "artisan", "storage:link", "--no-interaction"); err != nil {
+		// A first release has no vendor directory to reuse, and frontend builds
+		// may import from it. Install the packages without Composer scripts first,
+		// since frontend-first apps' scripts may need the built assets.
+		if a.Type == "laravel" && frontend && !composerFirst {
+			if _, err := os.Stat(h.path(filepath.Join(b.dir, "vendor/autoload.php"))); os.IsNotExist(err) {
+				h.note("  No vendor directory yet; installing Composer packages without scripts before the frontend build")
+				if err := run("composer", "install", "--no-dev", "--no-scripts", "--no-interaction", "--prefer-dist"); err != nil {
 					return err
 				}
 			} else if err != nil {
 				return err
-			} else if info.Mode()&os.ModeSymlink == 0 {
-				return fmt.Errorf("public/storage exists but is not a symlink")
 			}
 		}
-		// optimize clears each cache it rebuilds (config, events, routes, views),
-		// and the application cache is cleared once the new release serves.
-		if err := run("mkdir", "-p", "--", compiledViews(build)); err != nil {
-			return err
+		installComposer := func() error {
+			if err := run("composer", "install", "--no-dev", "--optimize-autoloader", "--no-interaction", "--prefer-dist"); err != nil {
+				return err
+			}
+			if err := run("composer", "check-platform-reqs", "--no-dev"); err != nil {
+				return err
+			}
+			// Lets the next preflight skip downloading packages this lock already has.
+			if h.DryRun {
+				return nil
+			}
+			return h.rememberInstall(a, "composer", composerKey)
 		}
-		if err := run(php, "artisan", "optimize", "--no-interaction"); err != nil {
-			return err
+		if a.Type == "laravel" && composerFirst {
+			if err := installComposer(); err != nil {
+				return err
+			}
 		}
-	}
-	if frontend {
-		// The release does not serve yet, so its assets are compressed before
-		// any visitor requests them.
-		if err := timed("brotli", func() error { return h.compressAssets(build, env) }); err != nil {
-			return err
+		if frontend {
+			if err := run("npm", "run", "build"); err != nil {
+				return err
+			}
 		}
+		if a.Type == "laravel" {
+			if !composerFirst {
+				if err := installComposer(); err != nil {
+					return err
+				}
+			}
+			if h.DryRun {
+				h.say("Would generate APP_KEY only if missing")
+			} else {
+				data, err := readProjectEnv(h.path(filepath.Join(a.Directory, ".env")))
+				if err != nil {
+					return err
+				}
+				if dotenvValue(data, "APP_KEY") == "" {
+					if err := run(php, "artisan", "key:generate", "--force", "--no-interaction"); err != nil {
+						return err
+					}
+				}
+			}
+			// Clearing the application cache before the first migration fails when
+			// Laravel uses its default database cache store and the table is absent.
+			if err := run(php, "artisan", "config:clear", "--no-interaction"); err != nil {
+				return err
+			}
+			if h.DryRun {
+				h.say("Would create public/storage link if absent")
+			} else {
+				path := h.path(filepath.Join(b.dir, "public/storage"))
+				if info, err := os.Lstat(path); os.IsNotExist(err) {
+					if err := run(php, "artisan", "storage:link", "--no-interaction"); err != nil {
+						return err
+					}
+				} else if err != nil {
+					return err
+				} else if info.Mode()&os.ModeSymlink == 0 {
+					return fmt.Errorf("public/storage exists but is not a symlink")
+				}
+			}
+			// optimize clears each cache it rebuilds (config, events, routes, views),
+			// and the application cache is cleared once the new release serves.
+			if err := run("mkdir", "-p", "--", compiledViews(build)); err != nil {
+				return err
+			}
+			if err := run(php, "artisan", "optimize", "--no-interaction"); err != nil {
+				return err
+			}
+		}
+		if frontend {
+			// The release does not serve yet, so its assets are compressed before
+			// any visitor requests them.
+			if err := timed("brotli", func() error { return h.compressAssets(build, env, from) }); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	if checkout && !h.DryRun {
 		missing, err := h.missingFromRelease(a, b, ignored)
@@ -513,70 +618,24 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 	if serving {
 		healthyBefore, _ = h.probeHealth(a)
 	}
-	paused := false
-	if a.Type == "laravel" {
-		pending := true
-		if !h.DryRun {
-			// Exits with 64 when migrations are pending, 1 without a migrations table.
-			_, err := h.asUser(build, env, false, php, "artisan", "migrate:status", "--pending=64", "--no-interaction")
-			pending = err != nil
-		}
-		if pending {
-			// The serving release must not run against a schema it may not
-			// know, so visitors get the maintenance page while migrations run.
-			if serving {
-				if err := timed("pause for migrations", func() error { return h.stop(a, true) }); err != nil {
-					return err
-				}
-				paused = true
-			}
-			if err := run(php, "artisan", "migrate", "--force", "--no-interaction"); err != nil {
-				if paused {
-					if startErr := h.start(a, r, true); startErr != nil {
-						return errors.Join(err, fmt.Errorf("restart the previous release: %w", startErr))
-					}
-					return fmt.Errorf("%w\nThe previous release serves again. Migrations that ran before the failure stay applied", err)
-				}
-				return err
-			}
-		} else {
+	pending := a.Type == "laravel"
+	if pending && !h.DryRun {
+		// Exits with 64 when migrations are pending, 1 without a migrations table.
+		_, err := h.asUser(build, env, false, php, "artisan", "migrate:status", "--pending=64", "--no-interaction")
+		if pending = err != nil; !pending {
 			h.note("  ✓ No pending migrations; the app keeps serving")
 		}
 	}
-	if err := timed("switch release", func() error { return h.switchRelease(a, b.id) }); err != nil {
-		return err
-	}
-	switched = true
-	if o.deferEnable {
-		if err := h.finishRelease(a, env, b, commit, live, checkout); err != nil {
+	migrate := func() error { return run(php, "artisan", "migrate", "--force", "--no-interaction") }
+	if pending && !serving {
+		if err := migrate(); err != nil {
 			return err
 		}
-		h.note("Built %s in %s", a.Name, formatSeconds(time.Since(started).Seconds()))
-		return nil
 	}
-	servicesStarted := time.Now()
-	err = timed("start app", func() error { return h.start(a, r, true) })
-	if err == nil {
-		err = timed("cache:clear", func() error { return h.clearReleasedCache(build, env) })
-	}
-	if err == nil && !serving {
-		// Its first deployment: its domain may not be ready yet, such as
-		// before its certificate, and there is no release to return to.
-		h.note("  ✓ First deployment; health check skipped")
-	}
-	if err == nil && serving {
-		err = timed("health check", func() error {
-			if healthy, detail := h.checkHealth(a, servicesStarted); !healthy {
-				return fmt.Errorf("health check failed: %s", detail)
-			}
-			return nil
-		})
-		if err != nil && !healthyBefore {
-			h.note("  ! It failed before this release too, so the new release stays: %v", err)
-			err = nil
-		}
-	}
-	if err != nil {
+	paused := false
+	// revert handles a release that failed once it was switched to. The caller
+	// holds host.lock.
+	revert := func(err error) error {
 		if h.DryRun {
 			return err
 		}
@@ -598,6 +657,86 @@ func (h Host) deploy(a config.App, r ports.Registry, o DeployOptions) (result er
 			return fmt.Errorf("%w\nRolled back: the previous release serves again; this release's migrations stay applied", err)
 		}
 		return fmt.Errorf("%w\nRolled back: the previous release serves again", err)
+	}
+	var servicesStarted time.Time
+	// host.lock is held from the maintenance page until the new release starts,
+	// so no other command can make visitors wait longer for this app.
+	if err := h.locked(func() error {
+		if pending && serving {
+			// The serving release must not run against a schema it may not
+			// know, so visitors get the maintenance page while migrations run.
+			if err := timed("pause for migrations", func() error { return h.stop(a, true) }); err != nil {
+				return err
+			}
+			paused = true
+			if err := migrate(); err != nil {
+				if startErr := h.start(a, r, true); startErr != nil {
+					return errors.Join(err, fmt.Errorf("restart the previous release: %w", startErr))
+				}
+				return fmt.Errorf("%w\nThe previous release serves again. Migrations that ran before the failure stay applied", err)
+			}
+		}
+		if err := timed("switch release", func() error { return h.switchRelease(a, b.id) }); err != nil {
+			if paused {
+				err = errors.Join(err, h.start(a, r, true))
+			}
+			return err
+		}
+		switched = true
+		if o.deferEnable {
+			return nil
+		}
+		servicesStarted = time.Now()
+		if err := timed("start app", func() error { return h.start(a, r, true) }); err != nil {
+			return revert(err)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if o.deferEnable {
+		if err := h.finishRelease(a, env, b, commit, live, checkout); err != nil {
+			return err
+		}
+		h.note("Built %s in %s", a.Name, formatSeconds(time.Since(started).Seconds()))
+		return nil
+	}
+	err = timed("cache:clear", func() error { return h.clearReleasedCache(build, env) })
+	if err == nil && !serving {
+		// Its first deployment: its domain may not be ready yet, such as
+		// before its certificate, and there is no release to return to.
+		h.note("  ✓ First deployment; health check skipped")
+	}
+	if err == nil && serving {
+		err = timed("health check", func() error {
+			healthy, detail := h.checkHealth(a, servicesStarted)
+			if !healthy && healthyBefore {
+				// Another app going live may have reloaded PHP-FPM or Caddy
+				// during the check. Look again while none can.
+				h.say("Health check failed (%s); checking once more", detail)
+				if err := h.locked(func() error {
+					healthy, detail = h.checkHealth(a, servicesStarted)
+					return nil
+				}); err != nil {
+					return err
+				}
+			}
+			if !healthy {
+				return fmt.Errorf("health check failed: %s", detail)
+			}
+			return nil
+		})
+		if err != nil && !healthyBefore {
+			h.note("  ! It failed before this release too, so the new release stays: %v", err)
+			err = nil
+		}
+	}
+	if err != nil {
+		var reverted error
+		if lockErr := h.locked(func() error { reverted = revert(err); return nil }); lockErr != nil {
+			return errors.Join(err, fmt.Errorf("the new release still serves; returning to the previous one failed: %w", lockErr))
+		}
+		return reverted
 	}
 	if err := h.finishRelease(a, env, b, commit, live, checkout); err != nil {
 		return fmt.Errorf("the new release serves, but finishing it failed: %w", err)

@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -33,6 +34,7 @@ func (e testExit) Error() string { return fmt.Sprintf("exit %d", e) }
 func (e testExit) ExitCode() int { return int(e) }
 
 type fakeRunner struct {
+	mu               sync.Mutex // Deployments and Brotli run commands at the same time.
 	calls            []Command
 	users            map[string]string
 	groups           map[string]string
@@ -51,12 +53,16 @@ type fakeRunner struct {
 }
 
 func (r *fakeRunner) Run(c Command) ([]byte, error) {
+	r.mu.Lock()
 	r.calls = append(r.calls, c)
+	r.mu.Unlock()
 	if r.fail != nil {
 		if err := r.fail(c); err != nil {
 			return nil, err
 		}
 	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	switch c.Name {
 	case "dpkg-query":
 		if slices.Contains(c.Args, "caddy") {
@@ -594,7 +600,7 @@ func TestDeploymentGivesLaravelAppsTheirOwnRedisDatabases(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.fail = func(c Command) error {
-		if args := strings.Join(c.Args, " "); strings.Contains(args, "npm ci") && !strings.Contains(args, "--ignore-scripts") {
+		if args := strings.Join(c.Args, " "); strings.Contains(args, "npm ci") && !strings.Contains(args, "--dry-run") {
 			return testExit(9)
 		}
 		return nil

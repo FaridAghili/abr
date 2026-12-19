@@ -3,7 +3,6 @@ package host
 
 import (
 	"bytes"
-	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -148,8 +147,10 @@ type Host struct {
 	progress io.Writer
 	// How long to wait for host.lock; zero uses the interactive default.
 	lockWait time.Duration
-	// Marks this operation as background work in host.lock; see locked.
+	// Marks this operation as background work in its locks; see lock.
 	background bool
+	// Runs app commands at low CPU priority, so builds leave it to serving apps.
+	lowPriority bool
 	// Activity names this command to abr processes waiting for host.lock,
 	// e.g. "abr deploy --group shop". It must not contain secrets.
 	Activity     string
@@ -234,42 +235,6 @@ func (h Host) guard() error {
 	}
 	return nil
 }
-
-func (h Host) locked(fn func() error) error {
-	if err := h.guard(); err != nil {
-		return err
-	}
-	if h.DryRun || h.lockHeld {
-		return fn()
-	}
-	if err := h.trustedAncestor(h.path(h.Manager.StateDir)); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(h.path(h.Manager.StateDir), 0700); err != nil {
-		return err
-	}
-	if err := h.trustedDirectory(h.path(h.Manager.StateDir)); err != nil {
-		return err
-	}
-	holder := storage.Holder{PID: os.Getpid(), Activity: cmp.Or(h.Activity, "an abr command"), Started: time.Now().UTC(), Background: h.background}
-	return storage.WithHolder(filepath.Join(h.Manager.StateDir, "host.lock"), storage.Lock{
-		Holder: holder,
-		Wait: func(other storage.Holder) time.Duration {
-			wait := cmp.Or(h.lockWait, storage.DefaultLockWait)
-			if other.Background {
-				// Background work finishes on its own; failing would only make
-				// the owner retry by hand.
-				wait = max(wait, backgroundLockWait)
-			}
-			return wait
-		},
-		Waiting: func(other storage.Holder) { h.note("Waiting for %s to finish", other) },
-	}, fn)
-}
-
-// backgroundLockWait bounds waits for background work such as a scheduled
-// backup's capture, and that work's own wait for a long deployment.
-const backgroundLockWait = 30 * time.Minute
 
 func (h Host) path(path string) string {
 	if h.root == "" {

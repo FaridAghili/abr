@@ -10,13 +10,18 @@ import (
 )
 
 func (h Host) Edit(name string, changes config.AppChanges) error {
-	return h.locked(func() error {
+	backupOnly := true
+	for _, field := range changes.Fields {
+		backupOnly = backupOnly && (field == "backup-schedule" || field == "backup-keep")
+	}
+	lock := h.locked
+	if !backupOnly {
+		// A running deployment finishes with the settings it started with.
+		lock = func(fn func() error) error { return h.lockedApp(name, fn) }
+	}
+	return lock(func() error {
 		if err := h.Manager.Edit(name, changes, !h.DryRun); err != nil {
 			return err
-		}
-		backupOnly := true
-		for _, field := range changes.Fields {
-			backupOnly = backupOnly && (field == "backup-schedule" || field == "backup-keep")
 		}
 		if slices.Contains(changes.Fields, "backup-schedule") {
 			if err := h.ensureBackupTimer(); err != nil {

@@ -21,7 +21,7 @@ func (h Host) gitDir() string { return filepath.Join(h.Manager.StateDir, "git") 
 // GitSetup creates or imports one unencrypted VPS identity. Existing keys are
 // preserved; rerunning prints the same public key. No GitHub API access is needed.
 func (h Host) GitSetup(source string) error {
-	return h.locked(func() error {
+	return h.lockedServer(func() error {
 		dir := h.gitDir()
 		key := filepath.Join(dir, "id_ed25519")
 		if h.DryRun {
@@ -230,20 +230,22 @@ func (h Host) gitAccess(a config.App, revoke bool) error {
 	if err != nil || !configured {
 		return err
 	}
-	for _, path := range []string{h.Manager.StateDir, h.gitDir(), filepath.Join(h.gitDir(), "id_ed25519"), filepath.Join(h.gitDir(), "known_hosts")} {
-		permission := "r"
-		if path == h.Manager.StateDir || path == h.gitDir() {
-			permission = "x" // Traverse only; do not expose the state directory listing.
+	return h.withSharedAccess(func() error {
+		for _, path := range []string{h.Manager.StateDir, h.gitDir(), filepath.Join(h.gitDir(), "id_ed25519"), filepath.Join(h.gitDir(), "known_hosts")} {
+			permission := "r"
+			if path == h.Manager.StateDir || path == h.gitDir() {
+				permission = "x" // Traverse only; do not expose the state directory listing.
+			}
+			args := []string{"-m", "u:" + a.User + ":" + permission, "--", path}
+			if revoke {
+				args[1] = "u:" + a.User + ":---" // Also safe when this user never received access.
+			}
+			if err := h.command("setfacl", args...); err != nil {
+				return err
+			}
 		}
-		args := []string{"-m", "u:" + a.User + ":" + permission, "--", path}
-		if revoke {
-			args[1] = "u:" + a.User + ":---" // Also safe when this user never received access.
-		}
-		if err := h.command("setfacl", args...); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }
 
 var githubRepository = regexp.MustCompile(`^git@github\.com:[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git$`)

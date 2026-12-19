@@ -81,7 +81,7 @@ func TestPreflightFailuresLeaveRunningAppAndCheckoutUntouched(t *testing.T) {
 					fmt.Fprintln(cmd.Stderr, "  The \"https://repo.example.com/a.zip?token=fixture-token\" file could not be downloaded (HTTP/2 404 )")
 					return testExit(100)
 				}
-				if failure == "npm" && strings.Contains(args, "npm ci --ignore-scripts") {
+				if failure == "npm" && strings.Contains(args, "npm ci --dry-run") {
 					return testExit(1)
 				}
 				if failure == "fetch" && slices.Contains(cmd.Args, "fetch") {

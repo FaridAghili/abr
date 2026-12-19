@@ -49,17 +49,25 @@ func (h Host) BackupDatabases(names []string, all bool, directory string) error 
 	if err != nil {
 		return err
 	}
-	return h.locked(func() error {
+	if all {
 		cfg, err := config.Load(h.Manager.ConfigPath)
 		if err != nil {
 			return err
 		}
-		if all {
-			for _, a := range cfg.Apps {
-				if a.Database.Enabled {
-					names = append(names, a.Name)
-				}
+		for _, a := range cfg.Apps {
+			if a.Database.Enabled {
+				names = append(names, a.Name)
 			}
+		}
+	}
+	// App locks keep deployments from migrating a database during its dump.
+	lock := func(fn func() error) error {
+		return h.withApps(names, func() error { return h.locked(fn) })
+	}
+	return lock(func() error {
+		cfg, err := config.Load(h.Manager.ConfigPath)
+		if err != nil {
+			return err
 		}
 		if len(names) == 0 {
 			return fmt.Errorf("no managed databases selected")
@@ -168,7 +176,7 @@ func (h Host) ImportDatabase(name, path string, yes bool) error {
 	if strings.ToLower(filepath.Ext(path)) != ".sql" {
 		return fmt.Errorf("import requires a .sql file")
 	}
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, _, err := h.application(name)
 		if err != nil {
 			return err

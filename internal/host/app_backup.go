@@ -168,7 +168,7 @@ func (h Host) backupApp(name string, o BackupOptions) (result error) {
 	keep := 0
 	var capture *appCapture
 	defer func() { capture.close() }()
-	err := h.locked(func() error {
+	err := h.lockedApp(name, func() error {
 		// Archive names have one-second resolution. Captures are serialized by
 		// the host lock, so holding it into the next second keeps names unique.
 		started = time.Now().UTC()

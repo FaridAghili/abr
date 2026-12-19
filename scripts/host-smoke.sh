@@ -1055,6 +1055,20 @@ for rendering in true false; do
   sudo systemctl start "abr-$app-nuxt.service"
   abr_ci restart "$app" web
 done
+# Two apps deploy at the same time, and another app can restart meanwhile.
+abr_ci deploy fixture-ssr --no-pull >"$fixture_source/deploy-ssr.log" 2>&1 &
+first_deploy=$!
+abr_ci deploy fixture-spa --no-pull >"$fixture_source/deploy-spa.log" 2>&1 &
+second_deploy=$!
+abr_ci restart fixture-php
+wait "$first_deploy" || { cat "$fixture_source/deploy-ssr.log" >&2; exit 1; }
+wait "$second_deploy" || { cat "$fixture_source/deploy-spa.log" >&2; exit 1; }
+fixture_https api.fixture-octane.localhost | grep -Fq 'Abr Nuxt fixture'
+fixture_https portal.fixture-php.localhost | grep -Fq '__nuxt'
+for app in fixture-ssr fixture-spa; do
+  asset=$(sudo find "/srv/apps/$app/current/.output/public/_nuxt/" -type f -name '*.js' -size +511c -print -quit)
+  sudo test -s "$asset.br"
+done
 # Full backup and latest-code restore exercise the same real Ubuntu services.
 source "$abr_smoke_script_directory/full-transfer-smoke.sh"
 abr_ci ports

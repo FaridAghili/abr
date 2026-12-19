@@ -259,15 +259,17 @@ func (h Host) forgetAppAccess(record userRecord) error {
 		ordered = append(ordered, path)
 	}
 	slices.Sort(ordered)
-	for _, path := range ordered {
-		// Ensure an entry exists first, so retries also work after an earlier
-		// attempt already removed some ACLs. The app's account is gone.
-		if err := h.command("setfacl", "-m", "u:"+record.UID+":---", "--", path); err != nil {
-			return err
+	return h.withSharedAccess(func() error {
+		for _, path := range ordered {
+			// Ensure an entry exists first, so retries also work after an earlier
+			// attempt already removed some ACLs. The app's account is gone.
+			if err := h.command("setfacl", "-m", "u:"+record.UID+":---", "--", path); err != nil {
+				return err
+			}
+			if err := h.command("setfacl", "-x", "u:"+record.UID, "--", path); err != nil {
+				return err
+			}
 		}
-		if err := h.command("setfacl", "-x", "u:"+record.UID, "--", path); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }

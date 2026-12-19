@@ -31,7 +31,7 @@ func (h Host) ComposerAuth(repository, username, password string) error {
 	if !composerRepository.MatchString(repository) || strings.Contains(repository, "..") {
 		return fmt.Errorf("Composer repository must be a lowercase hostname without a URL or path")
 	}
-	return h.locked(func() error {
+	return h.lockedServer(func() error {
 		if h.DryRun {
 			h.say("Would save shared Composer credentials for %s in %s/auth.json", repository, h.composerDir())
 			return nil
@@ -188,17 +188,19 @@ func (h Host) composerAccess(a config.App, revoke bool) error {
 	if err != nil || !configured {
 		return err
 	}
-	for _, path := range []string{h.Manager.StateDir, h.composerDir(), filepath.Join(h.composerDir(), "auth.json"), filepath.Join(h.composerDir(), ".htaccess")} {
-		permission := "r"
-		if path == h.Manager.StateDir || path == h.composerDir() {
-			permission = "x"
+	return h.withSharedAccess(func() error {
+		for _, path := range []string{h.Manager.StateDir, h.composerDir(), filepath.Join(h.composerDir(), "auth.json"), filepath.Join(h.composerDir(), ".htaccess")} {
+			permission := "r"
+			if path == h.Manager.StateDir || path == h.composerDir() {
+				permission = "x"
+			}
+			if revoke {
+				permission = "---"
+			}
+			if err := h.command("setfacl", "-m", "u:"+a.User+":"+permission, "--", path); err != nil {
+				return err
+			}
 		}
-		if revoke {
-			permission = "---"
-		}
-		if err := h.command("setfacl", "-m", "u:"+a.User+":"+permission, "--", path); err != nil {
-			return err
-		}
-	}
-	return nil
+		return nil
+	})
 }

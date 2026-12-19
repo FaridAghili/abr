@@ -14,7 +14,7 @@ import (
 // Update refreshes shared host packages and tools; application deployments use
 // their own commands and lockfiles.
 func (h Host) Update() error {
-	return h.locked(func() error {
+	return h.lockedServer(func() error {
 		if err := h.requireShell(); err != nil {
 			return err
 		}

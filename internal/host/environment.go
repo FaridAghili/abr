@@ -25,7 +25,7 @@ import (
 // only when .env is absent, then applies recorded database credentials and a
 // Laravel app's own Redis databases.
 func (h Host) PrepareEnv(name string) error {
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, r, err := h.application(name)
 		if err != nil {
 			return err

@@ -395,7 +395,7 @@ func (h Host) SaveEnvFile(name string, data []byte) error {
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		data = append(data, '\n')
 	}
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, _, err := h.application(name)
 		if err != nil {
 			return err

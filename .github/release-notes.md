@@ -49,6 +49,12 @@ deletes it.
 
 ## Also in this release
 
+- **Apps deploy at the same time.** Two apps build at once where memory and
+  CPUs allow, at low priority so serving apps come first, and only going live
+  happens one app at a time. Deployments queue instead of failing while another
+  runs, so no push is lost.
+- **Faster deployments.** Node packages install once per deployment instead of
+  twice, and unchanged assets keep their compressed files.
 - **Composer downloads survive bad connections.** Interrupted downloads are
   retried, keeping the packages that already arrived. An optional proxy, set
   with `abr composer proxy socks5h://127.0.0.1:1080` or in the panel's

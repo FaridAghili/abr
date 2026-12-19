@@ -212,7 +212,7 @@ func (h Host) FullBackup(output string) error {
 	if !filepath.IsAbs(output) || !strings.HasSuffix(output, ".tar.gz") || strings.ContainsAny(output, "\x00\r\n") {
 		return fmt.Errorf("use an absolute --output FILE.tar.gz")
 	}
-	return h.locked(func() error {
+	return h.lockedServer(func() error {
 		if h.DryRun {
 			c, err := config.Load(h.Manager.ConfigPath)
 			if err != nil {
@@ -522,7 +522,7 @@ func (h Host) RestoreArchives(inputs []string, o RestoreOptions) error {
 		h.say("Would provision Ubuntu shared runtimes, recreate users/accounts, regenerate services and ports, restore included shared data, then enable previously enabled apps; no host changes")
 		return nil
 	}
-	return h.locked(func() (result error) {
+	return h.lockedServer(func() (result error) {
 		h.lockHeld = true
 		if err := h.freshRestoreTarget(m, true); err != nil {
 			return err
@@ -711,7 +711,7 @@ func (h Host) restoreIntoServer(inputs []string, o RestoreOptions, parent string
 		h.say("No host changes")
 		return nil
 	}
-	return h.locked(func() error {
+	return h.lockedServer(func() error {
 		h.lockHeld = true
 		c, _, err := plan(true)
 		if err != nil {

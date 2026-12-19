@@ -101,6 +101,15 @@ func (h Host) releases(a config.App) ([]string, error) {
 	return ids, nil
 }
 
+// completeReleases leaves out a release that a running deployment may still be
+// building: one newer than the serving release.
+func (h Host) completeReleases(a config.App, ids []string, live string) []string {
+	if !h.changing(a.Name) {
+		return ids
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return id > live })
+}
+
 // switchRelease points current at release id in one step: requests start on
 // one release or the other, never on a mix. With id empty, the app serves
 // its checkout again.
@@ -576,6 +585,7 @@ func (h Host) Releases(name string) error {
 		if err != nil {
 			return err
 		}
+		ids = h.completeReleases(a, ids, live)
 		if len(ids) == 0 {
 			h.say("%s has no releases yet; abr deploy %s builds its first", a.Name, a.Name)
 			return nil
@@ -610,7 +620,7 @@ func (h Host) ReleaseChoices(name string) (live string, others []string, err err
 		if err != nil {
 			return err
 		}
-		for _, id := range slices.Backward(ids) {
+		for _, id := range slices.Backward(h.completeReleases(a, ids, live)) {
 			if id != live {
 				others = append(others, id)
 			}
@@ -623,7 +633,7 @@ func (h Host) ReleaseChoices(name string) (live string, others []string, err err
 // Rollback serves an earlier release again: by default the newest one older
 // than the serving release. The database stays as it is.
 func (h Host) Rollback(name, to string) error {
-	return h.locked(func() error {
+	return h.lockedApp(name, func() error {
 		a, r, err := h.application(name)
 		if err != nil {
 			return err

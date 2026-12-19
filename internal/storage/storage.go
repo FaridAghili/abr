@@ -58,16 +58,34 @@ type Lock struct {
 // WithHolder is WithLockWait that tells waiting processes who holds the lock
 // and lets the wait depend on that holder.
 func WithHolder(path string, l Lock, fn func() error) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
+	return WithAnyHolder([]string{path}, l, fn)
+}
+
+// WithAnyHolder runs fn holding whichever of the locks is free first, so
+// several locks allow that many processes at once. It waits while all are held.
+func WithAnyHolder(paths []string, l Lock, fn func() error) error {
+	if len(paths) == 0 {
+		return errors.New("no lock to take")
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	files := make([]*os.File, 0, len(paths))
+	defer func() {
+		for _, f := range files {
+			f.Close()
+		}
+	}()
+	for _, path := range paths {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			return err
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+		if err != nil {
+			return fmt.Errorf("open lock %s: %w", path, err)
+		}
+		files = append(files, f)
+	}
+	f, err := acquire(files, l)
 	if err != nil {
-		return fmt.Errorf("open lock %s: %w", path, err)
-	}
-	defer f.Close()
-	if err := acquire(f, l); err != nil {
-		return fmt.Errorf("lock %s: %w", path, err)
+		return fmt.Errorf("lock %s: %w", paths[0], err)
 	}
 	defer unlock(f)
 	if l.Holder.Activity != "" {
@@ -87,27 +105,39 @@ func WithHolder(path string, l Lock, fn func() error) error {
 	return fn()
 }
 
-func acquire(f *os.File, l Lock) error {
+// acquire returns the first of files it could lock.
+func acquire(files []*os.File, l Lock) (*os.File, error) {
 	wait := l.Wait
 	if wait == nil {
 		wait = func(Holder) time.Duration { return DefaultLockWait }
 	}
-	var current Holder
+	current := make([]Holder, len(files))
 	since := time.Now()
 	for {
-		locked, err := tryLock(f)
-		if err != nil || locked {
-			return err
-		}
-		// The record is briefly empty while a new holder writes it.
-		if holder, ok := readHolder(f); ok && holder != current {
-			current, since = holder, time.Now()
-			if l.Waiting != nil {
-				l.Waiting(holder)
+		for _, f := range files {
+			if locked, err := tryLock(f); err != nil {
+				return nil, err
+			} else if locked {
+				return f, nil
 			}
 		}
-		if limit := wait(current); time.Since(since) > limit {
-			return fmt.Errorf("timed out after %s waiting for %s", limit, current)
+		// A record is briefly empty while a new holder writes it.
+		for i, f := range files {
+			if holder, ok := readHolder(f); ok && holder != current[i] {
+				current[i], since = holder, time.Now()
+				if l.Waiting != nil {
+					l.Waiting(holder)
+				}
+			}
+		}
+		blocking, limit := current[0], wait(current[0])
+		for _, holder := range current[1:] {
+			if w := wait(holder); w > limit {
+				blocking, limit = holder, w
+			}
+		}
+		if time.Since(since) > limit {
+			return nil, fmt.Errorf("timed out after %s waiting for %s", limit, blocking)
 		}
 		time.Sleep(25 * time.Millisecond)
 	}
