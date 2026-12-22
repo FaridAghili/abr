@@ -130,7 +130,7 @@ func (h Host) usageSample(uids map[uint32]bool) (resources.Sample, error) {
 	if err != nil {
 		return s, err
 	}
-	if s.CPUTotal, s.CPUIdle, s.Cores, err = resources.ParseCPU(data); err != nil {
+	if s.CPUTotal, s.CPUIdle, s.CPUSteal, s.Cores, err = resources.ParseCPU(data); err != nil {
 		return s, err
 	}
 	if data, err = os.ReadFile(filepath.Join(proc, "meminfo")); err != nil {

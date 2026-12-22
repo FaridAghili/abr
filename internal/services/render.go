@@ -42,7 +42,19 @@ type data struct {
 	PHPBinary, NodeBinary, ManagedEnvironmentFile, FPMSocket              string
 	OctaneHTTPPort, RoadRunnerRPCPort, NuxtHTTPPort, NightwatchIngestPort int
 	OctaneWorkers, FPMChildren, QueueWorkers, ReverbPort                  int
+	OctaneMemory, SchedulerSecond                                         int
 	FPMEnvironment                                                        string
+}
+
+// schedulerSecond spreads the apps' schedulers over the first half of each
+// minute by their Redis reservation, which is sequential and never changes.
+// 11 and 30 share no factor, so the first 30 apps each get their own second.
+func schedulerSecond(app string, r ports.Registry) int {
+	database, ok := r.RedisDatabase(app)
+	if !ok {
+		return 0
+	}
+	return database / 2 * 11 % 30
 }
 
 // SitePath is the Caddy site file of an app, shared by its live and maintenance configurations.
@@ -160,6 +172,8 @@ func Render(a config.App, r ports.Registry, templates, state string, released bo
 	if d.OctaneWorkers == 0 {
 		d.OctaneWorkers = 2
 	}
+	d.OctaneMemory = 512 + 256*d.OctaneWorkers
+	d.SchedulerSecond = schedulerSecond(a.Name, r)
 	if d.FPMChildren == 0 {
 		d.FPMChildren = 8
 	}

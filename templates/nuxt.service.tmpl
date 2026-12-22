@@ -32,6 +32,9 @@ Environment=MALLOC_ARENA_MAX=2
 # Node sizes its heap from host RAM and collects lazily; a bound keeps idle
 # SSR servers small and turns an unbounded cache or leak into a restart.
 ExecStart={{unit .NodeBinary}} --max-old-space-size=512 --env-file-if-exists=.env .output/server/index.mjs
+# Leaves room beside the heap for native memory; a leak restarts only this app.
+MemoryMax=768M
+OOMScoreAdjust=300
 Restart=always
 RestartSec=5
 

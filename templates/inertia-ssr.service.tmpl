@@ -27,6 +27,9 @@ User={{.User}}
 WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}
 ExecStart={{unit .PHPBinary}} artisan inertia:start-ssr --no-interaction
+# A leak restarts only this server.
+MemoryMax=768M
+OOMScoreAdjust=300
 Restart=always
 RestartSec=5
 

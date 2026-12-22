@@ -14,4 +14,9 @@ opcache.memory_consumption = 512
 opcache.interned_strings_buffer = 64
 opcache.max_accelerated_files = 200000
 opcache.validate_timestamps = 0
+; Every app's pool shares this cache. Without the permission check, an app could
+; include another app's cached files, secrets included, that it cannot read.
+opcache.validate_permission = 1
+; Only abr's own script may list, reset or invalidate the shared cache.
+opcache.restrict_api = /run/abr/
 opcache.jit = disable

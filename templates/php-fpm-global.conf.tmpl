@@ -4,3 +4,6 @@
 ; finish for up to this long instead of killing them, which visitors of every
 ; PHP app would see as HTTP 502. New requests wait meanwhile.
 process_control_timeout = 10s
+; Workers of all apps together. Setup sizes it from this server's RAM; above it
+; requests wait for a free worker instead of exhausting memory.
+process.max = {{.MaxProcesses}}

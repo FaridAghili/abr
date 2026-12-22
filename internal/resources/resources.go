@@ -37,6 +37,7 @@ type ProcessKey struct {
 type Sample struct {
 	At                     time.Time
 	CPUTotal, CPUIdle      uint64
+	CPUSteal               uint64 // Taken by the VPS provider's other guests.
 	Cores                  int
 	MemoryTotal, Available uint64
 	SwapTotal, SwapFree    uint64
@@ -75,6 +76,7 @@ type App struct {
 type Host struct {
 	Cores         int        `json:"cores"`
 	CPUPercent    float64    `json:"cpu_percent"`
+	StealPercent  float64    `json:"cpu_steal_percent"`
 	MemoryTotal   uint64     `json:"memory_total_bytes"`
 	MemoryUsed    uint64     `json:"memory_used_bytes"`
 	MemoryPercent float64    `json:"memory_percent"`
@@ -110,6 +112,7 @@ func Build(accounts []Account, previous, current Sample) Report {
 	r.Host = Host{Cores: current.Cores, MemoryTotal: current.MemoryTotal, SwapTotal: current.SwapTotal, Load: current.Load}
 	if total > 0 {
 		r.Host.CPUPercent = percent(total-min(total, delta(current.CPUIdle, previous.CPUIdle)), total)
+		r.Host.StealPercent = percent(delta(current.CPUSteal, previous.CPUSteal), total)
 	}
 	if current.MemoryTotal > current.Available {
 		r.Host.MemoryUsed = current.MemoryTotal - current.Available
@@ -188,7 +191,7 @@ func compare(a, b uint64) int {
 }
 
 // ParseCPU reads the aggregate line and core count from /proc/stat.
-func ParseCPU(data []byte) (total, idle uint64, cores int, err error) {
+func ParseCPU(data []byte) (total, idle, steal uint64, cores int, err error) {
 	found := false
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
@@ -201,25 +204,28 @@ func ParseCPU(data []byte) (total, idle uint64, cores int, err error) {
 			continue
 		}
 		if len(fields) < 5 {
-			return 0, 0, 0, fmt.Errorf("invalid /proc/stat cpu line")
+			return 0, 0, 0, 0, fmt.Errorf("invalid /proc/stat cpu line")
 		}
 		// user nice system idle iowait irq softirq steal; guest time is already in user.
 		for i, field := range fields[1:min(len(fields), 9)] {
 			value, parseErr := strconv.ParseUint(field, 10, 64)
 			if parseErr != nil {
-				return 0, 0, 0, fmt.Errorf("invalid /proc/stat cpu value")
+				return 0, 0, 0, 0, fmt.Errorf("invalid /proc/stat cpu value")
 			}
 			total += value
 			if i == 3 || i == 4 {
 				idle += value
 			}
+			if i == 7 {
+				steal = value
+			}
 		}
 		found = true
 	}
 	if !found {
-		return 0, 0, 0, fmt.Errorf("/proc/stat has no cpu line")
+		return 0, 0, 0, 0, fmt.Errorf("/proc/stat has no cpu line")
 	}
-	return total, idle, max(cores, 1), nil
+	return total, idle, steal, max(cores, 1), nil
 }
 
 // ParseMemory reads total, available and swap bytes from /proc/meminfo.
@@ -344,6 +350,14 @@ func Write(w io.Writer, r Report, jsonOutput bool) error {
 	fmt.Fprintf(w, "Measured %s over %s\n", r.MeasuredAt.Local().Format(time.RFC3339), r.Interval.Round(10*time.Millisecond))
 	fmt.Fprintf(w, "Host CPU %s of %d cores · Load %.2f %.2f %.2f\n", Percent(h.CPUPercent), h.Cores, h.Load[0], h.Load[1], h.Load[2])
 	fmt.Fprintf(w, "Memory %s / %s (%s) · Swap %s / %s\n\n", disk.Bytes(h.MemoryUsed), disk.Bytes(h.MemoryTotal), Percent(h.MemoryPercent), disk.Bytes(h.SwapUsed), disk.Bytes(h.SwapTotal))
+	// With a single app selected, the rest is simply not shown.
+	if len(r.Apps) > 1 {
+		listed := 0.0
+		for _, a := range r.Apps {
+			listed += a.CPUPercent
+		}
+		fmt.Fprintf(w, "CPU not in the table: %s (root, other users and processes that ended meanwhile, such as schedulers) · taken by the VPS provider: %s\n\n", Percent(max(h.CPUPercent-listed-h.StealPercent, 0)), Percent(h.StealPercent))
+	}
 	apps := table.Table{Headers: []string{"NAME", "KIND", "CPU", "MEMORY", "MEM%", "PROCESSES"}, Right: []int{2, 3, 4, 5}}
 	for _, a := range r.Apps {
 		name := table.Styled(a.Name, table.Strong)

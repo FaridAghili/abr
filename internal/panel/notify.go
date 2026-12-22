@@ -317,6 +317,9 @@ func (s *Server) watchOnce(state *watchState, checkErrors bool) {
 			delete(state.Errors, k)
 		}
 	}
+	// Sign-ins add to the same map while this runs.
+	s.watchMu.Lock()
+	defer s.watchMu.Unlock()
 	for k, t := range state.Logins {
 		if s.now().Unix()-t > 90*24*3600 {
 			delete(state.Logins, k)

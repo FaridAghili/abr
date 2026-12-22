@@ -682,3 +682,32 @@ func TestServerUpdateSilencesItsServiceFailuresAndErrors(t *testing.T) {
 		})
 	}
 }
+
+// Sign-ins and the alert check share a map; without a lock the panel crashes.
+func TestSignInsDuringAlertChecks(t *testing.T) {
+	p := newTestPanel(t)
+	if err := p.settings.update(func(s *Settings) error { s.Alerts.Login = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	var state watchState
+	state.init()
+	p.watchState = state
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := range 2000 {
+			p.loginAlert(fmt.Sprintf("10.0.%d.%d", i/250, i%250), "test")
+		}
+	}()
+	for running := true; running; {
+		select {
+		case <-done:
+			running = false
+		default:
+			p.watchOnce(&state, false)
+		}
+	}
+	if len(state.Logins) != 2000 {
+		t.Fatalf("recorded %d sign-ins, want 2000", len(state.Logins))
+	}
+}

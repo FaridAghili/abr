@@ -775,3 +775,19 @@ func TestMySQLBufferPoolFollowsTheServer(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPHPFPMWorkersFollowTheServer(t *testing.T) {
+	for memory, want := range map[uint64]int{1 << 30: 8, 8330240000: 24, 32 << 30: 102} {
+		if got := fpmMaxProcesses(memory); got != want {
+			t.Fatalf("%d bytes of RAM: %d workers, want %d", memory, got, want)
+		}
+	}
+	h, _ := setupFixture(t)
+	if err := h.configurePHP(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := h.read("/etc/php/8.5/fpm/pool.d/00-abr-global.conf")
+	if err != nil || !strings.Contains(string(data), "\nprocess.max = 24\n") {
+		t.Fatalf("shared worker limit not sized for this server: %v\n%s", err, data)
+	}
+}

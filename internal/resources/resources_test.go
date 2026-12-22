@@ -10,11 +10,11 @@ import (
 )
 
 func TestParsers(t *testing.T) {
-	total, idle, cores, err := ParseCPU([]byte("cpu  100 0 50 800 50 0 0 0 20 0\ncpu0 50 0 25 400 25 0 0 0 10 0\ncpu1 50 0 25 400 25 0 0 0 10 0\nintr 1\n"))
-	if err != nil || total != 1000 || idle != 850 || cores != 2 {
-		t.Fatalf("cpu: %d %d %d %v", total, idle, cores, err)
+	total, idle, steal, cores, err := ParseCPU([]byte("cpu  100 0 50 790 50 0 0 10 20 0\ncpu0 50 0 25 400 25 0 0 0 10 0\ncpu1 50 0 25 400 25 0 0 0 10 0\nintr 1\n"))
+	if err != nil || total != 1000 || idle != 840 || steal != 10 || cores != 2 {
+		t.Fatalf("cpu: %d %d %d %d %v", total, idle, steal, cores, err)
 	}
-	if _, _, _, err := ParseCPU([]byte("intr 1\n")); err == nil {
+	if _, _, _, _, err := ParseCPU([]byte("intr 1\n")); err == nil {
 		t.Fatal("missing cpu line accepted")
 	}
 	memory, available, swap, free, err := ParseMemory([]byte("MemTotal: 4000 kB\nMemFree: 100 kB\nMemAvailable: 1000 kB\nSwapTotal: 2000 kB\nSwapFree: 1500 kB\n"))
@@ -61,7 +61,7 @@ func TestBuildAttributesCPUAndMemoryPerAccount(t *testing.T) {
 		{PID: 10, Start: 1}: {UID: 1001, Unit: "php8.5-fpm", Ticks: 50},
 		{PID: 11, Start: 1}: {UID: 1001, Unit: "abr-shop-queue@1", Ticks: 500},
 	}}
-	current := Sample{At: start.Add(2 * time.Second), CPUTotal: 2000, CPUIdle: 1600, Cores: 2, MemoryTotal: 1000, Available: 400, SwapTotal: 100, SwapFree: 100, Processes: map[ProcessKey]Process{
+	current := Sample{At: start.Add(2 * time.Second), CPUTotal: 2000, CPUIdle: 1600, CPUSteal: 30, Cores: 2, MemoryTotal: 1000, Available: 400, SwapTotal: 100, SwapFree: 100, Processes: map[ProcessKey]Process{
 		{PID: 10, Start: 1}: {UID: 1001, Unit: "php8.5-fpm", Ticks: 150, Memory: 100, Threads: 1},
 		// PID 11 was reused by a new process; its full CPU time is new.
 		{PID: 11, Start: 9}: {UID: 1001, Unit: "abr-shop-queue@1", Ticks: 50, Memory: 200, Threads: 2},
@@ -69,7 +69,7 @@ func TestBuildAttributesCPUAndMemoryPerAccount(t *testing.T) {
 		{PID: 13, Start: 1}: {UID: 0, Unit: "caddy", Ticks: 999, Memory: 999},
 	}}
 	r := Build(accounts, previous, current)
-	if r.Interval != 2*time.Second || r.Host.CPUPercent != 20 || r.Host.MemoryUsed != 600 || r.Host.MemoryPercent != 60 || r.Host.SwapUsed != 0 {
+	if r.Interval != 2*time.Second || r.Host.CPUPercent != 20 || r.Host.StealPercent != 3 || r.Host.MemoryUsed != 600 || r.Host.MemoryPercent != 60 || r.Host.SwapUsed != 0 {
 		t.Fatalf("host: %+v", r.Host)
 	}
 	shop, blog, mysql := r.Apps[0], r.Apps[1], r.Apps[2]
@@ -108,5 +108,18 @@ func TestWriteTextAndJSON(t *testing.T) {
 	var decoded Report
 	if err := json.Unmarshal(encoded.Bytes(), &decoded); err != nil || decoded.Apps[0].MemoryBytes != 64<<20 {
 		t.Fatalf("json: %v %s", err, encoded.String())
+	}
+}
+
+func TestWriteShowsCPUOutsideTheTable(t *testing.T) {
+	r := Report{Host: Host{Cores: 4, CPUPercent: 100, StealPercent: 5}, Apps: []App{
+		{Name: "shop", Kind: "app", Known: true, CPUPercent: 7}, {Name: "MySQL", Kind: "shared", Known: true, CPUPercent: 2},
+	}}
+	var text bytes.Buffer
+	if err := Write(&text, r, false); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "CPU not in the table: 86.0%") || !strings.Contains(text.String(), "VPS provider: 5.0%") {
+		t.Fatalf("hidden CPU use not shown:\n%s", text.String())
 	}
 }

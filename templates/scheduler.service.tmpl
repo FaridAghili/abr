@@ -20,6 +20,12 @@ RestrictRealtime=true
 LockPersonality=true
 SystemCallArchitectures=native
 Type=oneshot
+# schedule:run exits while its runInBackground() tasks still run; systemd would
+# otherwise kill them with it.
+KillMode=process
+# A runaway task is killed before it takes memory from the other apps.
+MemoryMax=512M
+OOMScoreAdjust=300
 User={{.User}}
 WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}

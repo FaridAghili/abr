@@ -103,6 +103,12 @@ func mysqlBufferPool(memory uint64) uint64 {
 	return max(memory/4/chunk*chunk, 256<<20)
 }
 
+// fpmMaxProcesses bounds the PHP-FPM workers of all apps together: one per
+// 320 MiB of RAM, so busy workers leave room for the databases and app services.
+func fpmMaxProcesses(memory uint64) int {
+	return int(max(memory/(320<<20), 8))
+}
+
 const redisServiceDropIn = "/etc/systemd/system/redis-server.service.d/abr-supervised.conf"
 
 // secureRedisDirectory adopts /etc/redis before root writes into it. The Redis
@@ -313,7 +319,15 @@ func (h Host) configurePHP() error {
 	}
 	// FPM's [global] options are read from its included pool files too; app
 	// pools are named abr-NAME.conf, so this name never collides with one.
-	if err := h.setupConfig("php-fpm-global.conf.tmpl", filepath.Join(base, "fpm/pool.d/00-abr-global.conf"), reloadFPM); err != nil {
+	values := map[string]int{}
+	if !h.DryRun {
+		memory, err := h.totalMemory()
+		if err != nil {
+			return err
+		}
+		values["MaxProcesses"] = fpmMaxProcesses(memory)
+	}
+	if err := h.setupTemplate("php-fpm-global.conf.tmpl", filepath.Join(base, "fpm/pool.d/00-abr-global.conf"), values, reloadFPM); err != nil {
 		return err
 	}
 	// A reload keeps the original master process's privilege settings. Restart

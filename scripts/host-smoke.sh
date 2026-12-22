@@ -507,7 +507,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 Route::get('/', fn () => response('Laravel fixture database='.DB::select('SELECT 1 AS ok')[0]->ok)->withHeaders(['X-Powered-By' => 'fixture-runtime', 'Strict-Transport-Security' => 'max-age=0', 'X-Frame-Options' => 'DENY', 'X-Content-Type-Options' => 'fixture-invalid', 'Referrer-Policy' => 'unsafe-url']));
 Route::get('/ads/banner', fn () => response('dynamic banner fixture')->withHeaders(['X-Frame-Options' => 'DENY', 'Content-Security-Policy' => "script-src 'self'"]));
-Route::get('/php-config', fn () => response()->json(['expose_php' => ini_get('expose_php'), 'display_errors' => ini_get('display_errors'), 'opcache' => ini_get('opcache.enable'), 'unprivileged' => posix_geteuid() !== 0, 'no_new_privs' => (bool) preg_match('/^NoNewPrivs:\s+1$/m', file_get_contents('/proc/self/status')), 'timestamps' => (bool) ini_get('opcache.validate_timestamps'), 'realpath_ttl' => ini_get('realpath_cache_ttl'), 'release_views' => (bool) preg_match('#^/srv/apps/fixture-php/releases/[^/]+/bootstrap/cache/views$#', config('view.compiled')), 'name' => config('app.name')]));
+Route::get('/php-config', fn () => response()->json(['expose_php' => ini_get('expose_php'), 'display_errors' => ini_get('display_errors'), 'opcache' => ini_get('opcache.enable'), 'unprivileged' => posix_geteuid() !== 0, 'no_new_privs' => (bool) preg_match('/^NoNewPrivs:\s+1$/m', file_get_contents('/proc/self/status')), 'timestamps' => (bool) ini_get('opcache.validate_timestamps'), 'cache_permission' => ini_get('opcache.validate_permission'), 'cache_api' => ini_get('opcache.restrict_api'), 'realpath_ttl' => ini_get('realpath_cache_ttl'), 'release_views' => (bool) preg_match('#^/srv/apps/fixture-php/releases/[^/]+/bootstrap/cache/views$#', config('view.compiled')), 'name' => config('app.name')]));
 PHP
 
 fixture_git() {
@@ -641,6 +641,9 @@ if sudo grep -R -F 'fixture-private-token' /var/lib/abr-ci/deployments; then
 fi
 test "$(sudo systemctl show abr-fixture-php-scheduler.service --property=NoNewPrivileges --value)" = yes
 test "$(sudo systemctl show abr-fixture-php-scheduler.service --property=ProtectSystem --value)" = full
+test "$(sudo systemctl show abr-fixture-php-scheduler.service --property=KillMode --value)" = process
+test "$(sudo systemctl show abr-fixture-php-scheduler.service --property=MemoryMax --value)" = 536870912
+sudo grep -Eq '^process\.max = [0-9]+$' /etc/php/8.5/fpm/pool.d/00-abr-global.conf
 fixture_denied abr-fixture-php curl --fail --silent --max-time 2 \
   --unix-socket /var/lib/caddy/abr-admin.sock http://localhost/config/
 # Load the identity instead of test -r: Ubuntu's Rust test can ignore ACLs.
@@ -823,7 +826,7 @@ fixture_security_headers "$fixture_source/php-missing-headers"
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"opcache":"1"'
 curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"unprivileged":true,"no_new_privs":true'
 # Release code is not re-checked, and each release compiles its own views.
-curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"timestamps":false,"realpath_ttl":"600","release_views":true'
+curl --fail --silent --insecure --resolve fixture-php.localhost:443:127.0.0.1 https://fixture-php.localhost/php-config | grep -F '"timestamps":false,"cache_permission":"1","cache_api":"\/run\/abr\/","realpath_ttl":"600","release_views":true'
 sudo find /srv/apps/fixture-php/current/bootstrap/cache/views -name '*.php' | grep -q .
 # abr artisan drops the configuration it rebuilt from PHP-FPM's cache.
 fixture_app_name=$(sudo grep '^APP_NAME=' /srv/apps/fixture-php/.env)

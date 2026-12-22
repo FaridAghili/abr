@@ -26,6 +26,9 @@ User={{.User}}
 WorkingDirectory={{unitPath .Code}}
 EnvironmentFile={{unitPath .ManagedEnvironmentFile}}
 ExecStart={{unit .PHPBinary}} artisan octane:start --server=roadrunner --host=127.0.0.1 --port={{.OctaneHTTPPort}} --rpc-host=127.0.0.1 --rpc-port={{.RoadRunnerRPCPort}} --workers={{.OctaneWorkers}} --no-interaction
+# Grows with the worker count; a leak restarts only this app.
+MemoryMax={{.OctaneMemory}}M
+OOMScoreAdjust=300
 Restart=always
 RestartSec=5
 TimeoutStopSec=60

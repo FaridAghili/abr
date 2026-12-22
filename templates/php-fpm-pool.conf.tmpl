@@ -8,7 +8,9 @@ listen.mode = 0660
 pm = ondemand
 ; web.workers in the app's settings; children start on demand and exit when idle.
 pm.max_children = {{.FPMChildren}}
-pm.process_idle_timeout = 60s
+; Idle workers free their memory and their place under the shared process.max
+; soon; a new one starts quickly, since OPcache outlives workers.
+pm.process_idle_timeout = 10s
 pm.max_requests = 500
 ; Reclaim workers stuck on I/O, which max_execution_time does not count.
 request_terminate_timeout = 300s

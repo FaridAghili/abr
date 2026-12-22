@@ -60,6 +60,16 @@ Octane, queues and scheduled jobs are optional. Queue workers restart after an
 hour, or after a job leaves them above 128 MB, to contain memory leaks. Set app
 secrets before deploying.
 
+Schedulers start at a fixed second in the first half of each minute, a different
+one per app, so apps do not all boot Laravel at once; tasks can run up to 29
+seconds after the minute. Sub-minute tasks such as `everyTenSeconds()` start then
+too and end with the minute. Long tasks should use `runInBackground()`: they keep
+running when the scheduler ends, even while the app is deployed or disabled.
+A memory limit restarts or ends only the app's own service: 512 MB per queue
+worker and for scheduled tasks, 768 MB for Nuxt and Inertia SSR, and 512 MB plus
+256 MB per worker for Octane. PHP-FPM runs at most one worker per 320 MB of the
+server's RAM (at least 8) for all apps together; more requests wait.
+
 For WebSockets, a Laravel app can run Laravel Reverb at its own domain:
 `--reverb-domain ws.example.com` when registering, `abr edit api --reverb-domain ws.example.com`
 later, or **Reverb · WebSockets** in the menu. Point that domain's DNS at the VPS.

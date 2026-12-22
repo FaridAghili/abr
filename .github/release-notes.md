@@ -59,6 +59,15 @@ deletes it.
   retried, keeping the packages that already arrived. An optional proxy, set
   with `abr composer proxy socks5h://127.0.0.1:1080` or in the panel's
   **Server → Credentials**, is used only when a direct download fails.
+- **Steadier servers with many apps.** Each app's scheduler starts at its own
+  second in the first half of the minute, instead of all at once. Memory limits
+  keep one app's queue worker, scheduled tasks, Octane, Nuxt or SSR server from
+  exhausting the server, and PHP-FPM's workers are limited across all apps.
+- **Background scheduled tasks finish.** `runInBackground()` tasks keep running
+  after the scheduler ends.
+- **Stronger separation between PHP apps.** An app can no longer read another
+  app's files through the shared OPcache.
+- `abr stats` shows CPU used outside its table and CPU taken by the VPS provider.
 - Failed package downloads say why and from which host, and suggest saving
   credentials only when the host refused access.
 - Built with Go 1.27.5, which includes standard library security fixes.

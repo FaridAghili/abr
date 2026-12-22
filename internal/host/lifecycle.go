@@ -757,7 +757,7 @@ func (h Host) removeUser(a config.App, purge bool) error {
 		output, err := h.run("Verify no remaining processes for "+a.User, Command{Name: "pgrep", Args: []string{"-u", record.UID}, Private: true})
 		var exit interface{ ExitCode() int }
 		if err == nil || len(output) > 0 {
-			return fmt.Errorf("%s still has processes (including possibly draining FPM requests); retry removal after they exit", a.User)
+			return fmt.Errorf("%s still has processes (such as background scheduled tasks or draining FPM requests); retry removal after they exit", a.User)
 		}
 		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
 			return err

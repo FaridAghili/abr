@@ -938,3 +938,42 @@ func TestMaintenancePageFontAndLanguages(t *testing.T) {
 		}
 	}
 }
+
+func TestSchedulersSpreadAndServicesAreBounded(t *testing.T) {
+	r := ports.Empty()
+	seen := map[int]string{}
+	for i := range 30 {
+		app := "app" + strconv.Itoa(i)
+		r.Redis = append(r.Redis, ports.RedisDatabases{App: app, Database: 10 + 2*i})
+		second := schedulerSecond(app, r)
+		if other, taken := seen[second]; taken || second < 0 || second > 29 {
+			t.Fatalf("%s starts at second %d, also used by %q", app, second, other)
+		}
+		seen[second] = app
+	}
+	a := config.App{Name: "app1", User: "abr-app1", Directory: "/srv/apps/app1", Type: "laravel", Domain: "app.test",
+		Web: config.Web{Driver: "octane", Workers: 4}, Queue: config.Queue{Workers: 1}, Scheduler: config.Component{Enabled: true}}
+	for i, purpose := range a.Endpoints() {
+		r.Assignments = append(r.Assignments, ports.Assignment{App: a.Name, Purpose: purpose, Port: 10000 + i})
+	}
+	p, err := Render(a, r, "../../templates", "/var/lib/abr", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for suffix, wants := range map[string][]string{
+		"scheduler.timer":   {"\nOnCalendar=*-*-* *:*:" + strconv.Itoa(schedulerSecond("app1", r)) + "\n"},
+		"scheduler.service": {"\nKillMode=process\n", "\nMemoryMax=512M\n"},
+		"queue@.service":    {"\nMemoryMax=512M\n"},
+		"octane.service":    {"\nMemoryMax=1536M\n"},
+	} {
+		i := slices.IndexFunc(p.Files, func(f File) bool { return strings.HasSuffix(f.Path, "abr-app1-"+suffix) })
+		if i < 0 {
+			t.Fatalf("missing %s", suffix)
+		}
+		for _, want := range wants {
+			if !strings.Contains(string(p.Files[i].Data), want) {
+				t.Errorf("%s lacks %q:\n%s", suffix, want, p.Files[i].Data)
+			}
+		}
+	}
+}

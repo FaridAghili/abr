@@ -2,7 +2,8 @@
 Description=Abr {{.Name}} scheduler timer
 
 [Timer]
-OnCalendar=*-*-* *:*:00
+# Each app has its own second, so apps do not all boot Laravel at once.
+OnCalendar=*-*-* *:*:{{.SchedulerSecond}}
 AccuracySec=1s
 Unit=abr-{{.Name}}-scheduler.service
 
